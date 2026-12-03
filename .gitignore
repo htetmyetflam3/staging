@@ -1,0 +1,14 @@
+# large / derived artifacts — not for git
+work/venv/
+work/apk/
+work/probe_*.png
+work/probe_sheet.png
+work/verify_*.png
+work/verify_*.jpg
+work/dbg_*
+work/build_log.txt
+work/amuze_4k_silent.mp4
+work/amuze_mix.wav
+google_drive/
+__pycache__/
+*.pyc
