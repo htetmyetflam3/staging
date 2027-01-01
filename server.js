@@ -109,6 +109,7 @@ app.get('/api/styles', (_req, res) =>
     ecLevels: EC_LEVELS,
     defaults: DEFAULTS,
     dotAutoScale: DOT_AUTO_SCALE,
+    dotScaleWindows: SCAN_PROFILES ? SCAN_PROFILES.dotWindow || null : null,
     bridgeAuto: BRIDGE_AUTO,
     tiers: SCAN_PROFILES ? { dot: SCAN_PROFILES.dot, eye: SCAN_PROFILES.eye, decoder: SCAN_PROFILES.decoder } : null,
     safe: { dot: ['square', 'rounded', 'dots', 'extra-rounded', 'squircle'], eye: ['square', 'rounded', 'circle', 'extra-rounded'] },

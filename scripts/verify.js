@@ -80,6 +80,23 @@ for (const d of DOT_STYLES) results.dot[d] = measure(`dot:${d}`, { dotStyle: d, 
 console.log('--- eye styles ---');
 for (const e of EYE_STYLES) results.eye[e] = measure(`eye:${e}`, { eyeStyle: e, dotStyle: 'rounded' });
 
+/**
+ * Which dotScale values actually decode, per shape. The UI warns when the slider
+ * leaves this set, because "bigger dots" past a point merges neighbouring modules
+ * and below it thins the shape until a reader gives up.
+ */
+console.log('--- dotScale windows (dense card, both sizes) ---');
+results.dotWindow = {};
+const SCALES = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7];
+for (const d of DOT_STYLES) {
+  const ok = SCALES.filter((ds) => {
+    const r = probe({ dotStyle: d, eyeStyle: 'rounded', dotScale: ds }, PAYLOADS.busy);
+    return r.native && r.small;
+  });
+  results.dotWindow[d] = ok;
+  console.log(`${ok.length ? 'ok  ' : 'none'} ${d.padEnd(14)} ${ok.length ? ok.join(' ') : 'no scale in 0.8-1.7 decodes'}`);
+}
+
 console.log('--- logo occlusion ---');
 const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 for (const [label, o] of [
