@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Styled QR — vCard demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; max-width: 1100px; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #444; }
+  select, input[type=text], input[type=number], textarea { padding: 6px 8px; font-size: 14px; }
+  textarea { width: 100%; min-height: 150px; font-family: monospace; }
+  #preview { border: 1px solid #ddd; max-width: 420px; width: 100%; image-rendering: pixelated; background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0/20px 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 16px; }
+  button { padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  .hint { font-size: 12px; color: #777; }
+</style>
+</head>
+<body>
+<h1>Styled QR — vCard demo</h1>
+<div class="row">
+  <div style="flex:1; min-width:320px">
+    <label>Payload (vCard text or any string)</label>
+    <textarea id="payload">BEGIN:VCARD
+VERSION:3.0
+FN:Demo User
+N:User;Demo;;;
+ORG:Example Co
+TITLE:Designer
+TEL;TYPE=CELL:+81-90-0000-0000
+EMAIL;TYPE=INTERNET:demo@example.com
+URL:https://example.com
+END:VCARD</textarea>
+
+    <div class="grid">
+      <div>
+        <label>Dot style</label>
+        <select id="dotStyle">
+          <option>square</option><option>rounded</option><option>dots</option>
+          <option>extra-rounded</option><option>diamond</option><option>cross</option>
+        </select>
+      </div>
+      <div>
+        <label>Eye style</label>
+        <select id="eyeStyle">
+          <option>square</option><option>rounded</option><option>circle</option>
+          <option>diamond</option><option>leaf</option><option>dot</option>
+        </select>
+      </div>
+      <div>
+        <label>Error correction</label>
+        <select id="ecLevel"><option>L</option><option>M</option><option>Q</option><option>H</option></select>
+      </div>
+      <div>
+        <label>Foreground</label>
+        <input type="color" id="fg" value="#1a237e">
+      </div>
+      <div>
+        <label>Gradient end (optional)</label>
+        <input type="color" id="fg2" value="#e91e63">
+        <label><input type="checkbox" id="useGrad"> use gradient</label>
+      </div>
+      <div>
+        <label>Gradient angle (°)</label>
+        <input type="number" id="gradientAngle" value="45" min="0" max="360">
+      </div>
+      <div>
+        <label>Background</label>
+        <input type="color" id="bg" value="#ffffff">
+        <label><input type="checkbox" id="transparent"> transparent</label>
+      </div>
+      <div>
+        <label>Quiet zone (modules)</label>
+        <input type="number" id="quietZone" value="4" min="0" max="10">
+      </div>
+      <div>
+        <label>Size (px)</label>
+        <input type="number" id="size" value="1024" min="64" max="4096">
+      </div>
+      <div>
+        <label>Logo image</label>
+        <input type="file" id="logoFile" accept="image/*">
+        <label><input type="checkbox" id="logoBg" checked> logo backdrop</label>
+      </div>
+      <div>
+        <label>Logo size (0–0.4)</label>
+        <input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4">
+      </div>
+      <div>
+        <label>Logo shape</label>
+        <select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select>
+      </div>
+      <div>
+        <label>Format</label>
+        <select id="format"><option>svg</option><option>png</option></select>
+      </div>
+    </div>
+    <p style="margin-top:16px">
+      <button id="render">Render</button>
+      <button id="download">Download</button>
+      <span class="hint" id="meta"></span>
+    </p>
+  </div>
+  <div style="flex:1; min-width:300px">
+    <img id="preview" alt="QR preview">
+    <p class="hint">Tip: export PNG, then drop it onto your template in any image editor.</p>
+  </div>
+</div>
+
+<script>
+let logoDataUri = null;
+document.getElementById('logoFile').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) { logoDataUri = null; return; }
+  const reader = new FileReader();
+  reader.onload = () => { logoDataUri = reader.result; render(); };
+  reader.readAsDataURL(file);
+});
+
+function collect() {
+  const $ = (id) => document.getElementById(id);
+  return {
+    payload: $('payload').value,
+    dotStyle: $('dotStyle').value,
+    eyeStyle: $('eyeStyle').value,
+    ecLevel: $('ecLevel').value,
+    fg: $('fg').value,
+    fg2: $('useGrad').checked ? $('fg2').value : null,
+    gradientAngle: Number($('gradientAngle').value),
+    bg: $('transparent').checked ? 'transparent' : $('bg').value,
+    quietZone: Number($('quietZone').value),
+    size: Number($('size').value),
+    logo: logoDataUri,
+    logoSize: Number($('logoSize').value),
+    logoBg: $('logoBg').checked,
+    logoShape: $('logoShape').value,
+    format: $('format').value,
+  };
+}
+
+async function render() {
+  const body = collect();
+  const res = await fetch('/api/qr', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    document.getElementById('meta').textContent = 'Error: ' + (await res.text());
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  document.getElementById('preview').src = url;
+  document.getElementById('meta').textContent =
+    `modules=${res.headers.get('X-QR-Modules')} version=${res.headers.get('X-QR-Version')} format=${body.format}`;
+  window._lastUrl = url;
+  window._lastFormat = body.format;
+}
+
+document.getElementById('render').addEventListener('click', render);
+document.getElementById('download').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = window._lastUrl;
+  a.download = 'qr.' + (window._lastFormat || 'svg');
+  a.click();
+});
+document.querySelectorAll('select, input').forEach((el) => el.addEventListener('change', render));
+render();
+</script>
+</body>
+</html>
