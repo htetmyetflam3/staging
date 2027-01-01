@@ -38,6 +38,8 @@
   button.btn { padding:9px 18px; font-size:14px; border-radius:8px; border:1px solid var(--accent);
                background:var(--accent); color:#fff; cursor:pointer; font-weight:600; }
   button.btn.ghost { background:#fff; color:var(--accent); }
+  button.btn.sm { padding:6px 12px; font-size:12.5px; font-weight:500; }
+  input[type=range] { width:220px; accent-color:var(--accent); }
   .side { position:sticky; top:20px; }
   .loading { color:var(--mut); font-size:12.5px; padding:10px 2px; grid-column:1/-1; }
   .err { display:none; margin-top:12px; padding:10px 12px; border-radius:8px; background:#fdecea;
@@ -49,14 +51,14 @@
   .pickhdr b { font-size:13px; }
   .pickhdr .now { color:var(--accent); font-weight:600; font-size:12.5px; }
   .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
-  .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); gap:8px; }
-  .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); }
-  .shape { border:2px solid var(--line); border-radius:9px; padding:5px 5px 3px; background:#fff; cursor:pointer;
+  .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
+  .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
+  .shape { border:2px solid var(--line); border-radius:9px; padding:7px 7px 4px; background:#fff; cursor:pointer;
            font:inherit; color:inherit; transition:border-color .12s, transform .12s; }
   .shape:hover { border-color:#c7d0dd; transform:translateY(-1px); }
   .shape[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.16); }
   .shape img { width:100%; height:auto; aspect-ratio:1/1; display:block; border-radius:5px; }
-  .shape span { display:block; font-size:10px; margin-top:3px; line-height:1.2; word-break:break-word; text-align:center; }
+  .shape span { display:block; font-size:11.5px; font-weight:500; margin-top:3px; line-height:1.2; word-break:break-word; text-align:center; }
   .shape.warn span::after { content:' ●'; color:#c5221f; }
   .legend { font-size:11.5px; color:var(--mut); margin:8px 0 0; }
 
@@ -104,16 +106,22 @@
       <!-- 2 ────────────────────────────────────────────────────────── -->
       <div class="card">
         <div class="pickhdr"><b>2 · Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
-        <p class="hint">Live previews — every tile is a real QR rendered with that module shape. Tap to use it.</p>
+        <p class="hint">Magnified patch of a real QR (8 modules across) so the shape is obvious — tap to use it.</p>
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
+        <div class="pickhdr" style="margin:16px 0 6px"><b>Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
+        <div class="row">
+          <input type="range" id="dotScale" min="0.8" max="1.7" step="0.05" value="1.1" aria-label="Dot size">
+          <button class="btn ghost sm" type="button" id="dotScaleAuto">reset to auto</button>
+        </div>
         <p class="legend"><span class="badge ok">safe</span> passed a strict scanner test ·
-          <span class="badge warn">●</span> decorative — great looks, scan-test on a phone before printing.</p>
+          <span class="badge warn">●</span> decorative — great looks, scan-test on a phone before printing.
+          Shapes that cut away ink (star, heart, triangle, cross) are already enlarged automatically so they still scan.</p>
       </div>
 
       <!-- 3 ────────────────────────────────────────────────────────── -->
       <div class="card">
         <div class="pickhdr"><b>3 · Eye style</b><span class="now" id="eyeNow"></span><span class="count" id="eyeCount"></span></div>
-        <p class="hint">The three finder patterns in the corners. Same idea — tap what you like.</p>
+        <p class="hint">Zoomed onto one finder pattern — that is all these change. Tap what you like.</p>
         <div class="shapes eyes" id="eyeGrid"><div class="loading">loading eye previews…</div></div>
       </div>
 
@@ -152,7 +160,6 @@
           <div><label>Size (px)</label><input type="number" id="size" value="1024" min="128" max="4096" step="64"></div>
           <div><label>Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
           <div><label>Quiet zone</label><input type="number" id="quietZone" value="4" min="0" max="8"></div>
-          <div><label>Module scale</label><input type="number" id="dotScale" step="0.05" min="0.4" max="1.8" placeholder="auto"></div>
           <div><label>Connector bars</label><input type="number" id="bridge" step="0.05" min="0" max="0.9" placeholder="auto"></div>
           <div><label>Logo size</label><input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4"></div>
           <div><label>Logo shape</label><select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select></div>
@@ -182,13 +189,15 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SAMPLE = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Shape Preview\r\nTEL;TYPE=CELL:+81-90-0000-0000\r\nEND:VCARD';
+/* Short payload -> few modules -> each shape is drawn big enough to judge. */
+const SAMPLE = 'HELLO CARD 0123';
 
 /* Tile previews use a fixed neutral ink so you compare SHAPES, not colours. */
 const TILE_INK = '#16213e';
 
 /* current picks (no presets — everything is chosen explicitly) */
 const sel = { dot: 'rounded', eye: 'classy-rounded' };
+let dotScaleAuto = true; // sparse shapes get a measured auto boost; the slider overrides it
 
 /* ---------- request building ---------- */
 function payloadParams() {
@@ -216,7 +225,7 @@ function styleParams() {
     fg2: $('useGrad').checked ? $('fg2').value : null,
     bg: $('transparent').checked ? 'transparent' : $('bg').value,
   };
-  const ds = $('dotScale').value.trim(); if (ds !== '') o.dotScale = Number(ds);
+  if (!dotScaleAuto) o.dotScale = Number($('dotScale').value);
   const br = $('bridge').value.trim(); if (br !== '') o.bridge = Number(br);
   return o;
 }
@@ -297,10 +306,18 @@ function copyUrl() {
 }
 
 /* ---------- shape galleries ---------- */
+/*
+ * Tiles are magnified patches of a real QR, not whole codes: a 25-module grid in a
+ * 150 px box makes every shape read as mush. Dots take a data-area patch (clear of
+ * all three finder patterns and the timing rows); eyes take the top-left corner.
+ */
+const DOT_CROP = '11,11,8';   // 8 modules across -> ~37 px per module at 300 px
+const EYE_CROP = '2,2,11';    // the finder plus a module of margin
+
 function tileSrc(kind, value) {
-  const q = new URLSearchParams({ payload: SAMPLE, size: 150, quietZone: 3, format: 'svg', fg: TILE_INK });
-  if (kind === 'dot') { q.set('dotStyle', value); q.set('eyeStyle', 'rounded'); }
-  else { q.set('eyeStyle', value); q.set('dotStyle', 'rounded'); }
+  const q = new URLSearchParams({ payload: SAMPLE, size: 300, quietZone: 3, format: 'svg', fg: TILE_INK });
+  if (kind === 'dot') { q.set('dotStyle', value); q.set('eyeStyle', 'rounded'); q.set('crop', DOT_CROP); }
+  else { q.set('eyeStyle', value); q.set('dotStyle', 'rounded'); q.set('crop', EYE_CROP); }
   return '/api/qr?' + q.toString();
 }
 
@@ -405,7 +422,17 @@ async function boot() {
   syncNow();
 
   ['fn', 'org', 'tel', 'email', 'title', 'url', 'note', 'raw', 'size', 'quietZone',
-   'gradientAngle', 'dotScale', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
+   'gradientAngle', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
+  $('dotScale').addEventListener('input', () => {
+    dotScaleAuto = false;
+    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '×';
+    queuePreview();
+  });
+  $('dotScaleAuto').addEventListener('click', () => {
+    dotScaleAuto = true;
+    $('dotScaleNow').textContent = 'auto';
+    preview();
+  });
   ['format', 'ecLevel', 'logoShape', 'useGrad', 'transparent'].forEach((id) => $(id).addEventListener('change', (e) => {
     syncColorUI();
     queuePreview();

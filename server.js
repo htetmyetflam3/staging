@@ -36,7 +36,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 const STYLE_KEYS = [
   'ecLevel', 'dotStyle', 'eyeStyle', 'dotScale', 'bridge', 'fg', 'fg2', 'gradientAngle',
-  'bg', 'quietZone', 'size', 'logo', 'logoSize', 'logoBg',
+  'bg', 'quietZone', 'size', 'logo', 'logoSize', 'logoBg', 'crop',
   'logoBgColor', 'logoPadding', 'logoShape',
 ];
 
