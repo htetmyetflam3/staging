@@ -1,0 +1,60 @@
+{
+  "generatedBy": "node scripts/verify.js",
+  "decoder": "jsQR (strict global threshold)",
+  "dot": {
+    "square": "safe",
+    "rounded": "safe",
+    "extra-rounded": "safe",
+    "squircle": "safe",
+    "dots": "safe",
+    "ring": "decorative",
+    "diamond": "safe",
+    "hexagon": "safe",
+    "octagon": "safe",
+    "triangle": "safe",
+    "star": "decorative",
+    "star4": "decorative",
+    "heart": "safe",
+    "drop": "safe",
+    "leaf": "safe",
+    "clover": "safe",
+    "flower": "safe",
+    "cross": "decorative",
+    "plus": "safe",
+    "bars": "safe",
+    "notch": "safe",
+    "classy": "safe"
+  },
+  "eye": {
+    "square": "safe",
+    "rounded": "safe",
+    "extra-rounded": "safe",
+    "squircle": "safe",
+    "circle": "safe",
+    "dot": "safe",
+    "ring": "safe",
+    "diamond": "safe",
+    "hexagon": "decorative",
+    "octagon": "decorative",
+    "triangle": "decorative",
+    "star": "decorative",
+    "star4": "decorative",
+    "heart": "decorative",
+    "drop": "safe",
+    "leaf": "safe",
+    "clover": "safe",
+    "flower": "decorative",
+    "notch": "safe",
+    "classy": "safe",
+    "classy-rounded": "safe"
+  },
+  " logo 20%": {
+    "note": "safe"
+  },
+  " logo 26%": {
+    "note": "safe"
+  },
+  " logo 32%": {
+    "note": "safe"
+  }
+}

@@ -6,7 +6,10 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "gallery": "node scripts/gallery.js",
+    "samples": "node scripts/gallery.js && node scripts/showcase.js",
+    "verify": "node scripts/verify.js"
   },
   "engines": {
     "node": ">=18"
@@ -17,5 +20,9 @@
   },
   "optionalDependencies": {
     "@resvg/resvg-js": "^2.6.2"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0"
   }
 }

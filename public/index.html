@@ -18,6 +18,7 @@
 </head>
 <body>
 <h1>Styled QR — vCard demo</h1>
+<p class="hint"><span id="styleCount"></span> &nbsp;·&nbsp; <a href="/gallery">Browse the full style gallery →</a></p>
 <div class="row">
   <div style="flex:1; min-width:320px">
     <label>Payload (vCard text or any string)</label>
@@ -35,17 +36,16 @@ END:VCARD</textarea>
     <div class="grid">
       <div>
         <label>Dot style</label>
-        <select id="dotStyle">
-          <option>square</option><option>rounded</option><option>dots</option>
-          <option>extra-rounded</option><option>diamond</option><option>cross</option>
-        </select>
+        <select id="dotStyle"><option>square</option></select>
       </div>
       <div>
         <label>Eye style</label>
-        <select id="eyeStyle">
-          <option>square</option><option>rounded</option><option>circle</option>
-          <option>diamond</option><option>leaf</option><option>dot</option>
-        </select>
+        <select id="eyeStyle"><option>square</option></select>
+      </div>
+      <div>
+        <label>Dot scale</label>
+        <input type="number" id="dotScale" value="" step="0.05" min="0.5" max="1.6" placeholder="auto">
+        <div class="hint">blank = auto</div>
       </div>
       <div>
         <label>Error correction</label>
@@ -119,10 +119,12 @@ document.getElementById('logoFile').addEventListener('change', (e) => {
 
 function collect() {
   const $ = (id) => document.getElementById(id);
+  const ds = $('dotScale').value.trim();
   return {
     payload: $('payload').value,
     dotStyle: $('dotStyle').value,
     eyeStyle: $('eyeStyle').value,
+    dotScale: ds === '' ? null : Number(ds),
     ecLevel: $('ecLevel').value,
     fg: $('fg').value,
     fg2: $('useGrad').checked ? $('fg2').value : null,
@@ -157,6 +159,23 @@ async function render() {
   window._lastUrl = url;
   window._lastFormat = body.format;
 }
+
+// Populate the style dropdowns from the API so this page never goes stale.
+async function loadStyles() {
+  try {
+    const res = await fetch('/api/styles');
+    const meta = await res.json();
+    const fill = (id, list, current) => {
+      const el = document.getElementById(id);
+      el.innerHTML = list.map((v) => `<option${v === current ? ' selected' : ''}>${v}</option>`).join('');
+    };
+    fill('dotStyle', meta.dotStyles, 'square');
+    fill('eyeStyle', meta.eyeStyles, 'square');
+    document.getElementById('styleCount').textContent =
+      `${meta.dotCount} dot styles × ${meta.eyeCount} eye styles`;
+  } catch (_) { /* defaults stay in place */ }
+}
+loadStyles();
 
 document.getElementById('render').addEventListener('click', render);
 document.getElementById('download').addEventListener('click', () => {
