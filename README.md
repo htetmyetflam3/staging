@@ -1,4 +1,4 @@
-# Styled QR — vCard QR backend
+# qrad — vCard QR generator
 
 A small Node.js backend that renders **fully styled QR codes** — **22 dot styles,
 21 eye styles**, gradients, transparent backgrounds and logo overlays: everything the
