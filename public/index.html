@@ -50,6 +50,7 @@
   .pickhdr { display:flex; align-items:baseline; gap:8px; margin:0 0 8px; }
   .pickhdr b { font-size:13px; }
   .pickhdr .now { color:var(--accent); font-weight:600; font-size:12.5px; }
+  .pickhdr .now.bad { color:#c5221f; }
   .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
   .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
   .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
@@ -199,6 +200,7 @@ const TILE_INK = '#16213e';
 const sel = { dot: 'rounded', eye: 'classy-rounded' };
 let dotScaleAuto = true; // sparse shapes get a measured auto boost; the slider overrides it
 let DOT_AUTO = {};       // shape -> measured auto boost, from /api/styles
+let DOT_WINDOWS = {};    // shape -> the dotScale values proven to decode
 
 /* ---------- request building ---------- */
 function payloadParams() {
@@ -343,12 +345,31 @@ function syncNow() {
   $('dotNow').textContent = sel.dot;
   $('eyeNow').textContent = sel.eye;
   const auto = DOT_AUTO[sel.dot] || 1;
-  if (dotScaleAuto) {
-    $('dotScale').value = auto;         // thumb shows the auto value...
-    $('dotScaleNow').textContent = 'auto \u00b7 ' + auto + '\u00d7'; // ...but nothing is sent
-  } else {
-    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '\u00d7 (manual)';
+  if (dotScaleAuto) $('dotScale').value = auto; // thumb shows the auto value; nothing is sent
+  const label = $('dotScaleNow');
+  const state = dotScaleLabel(sel.dot, Number($('dotScale').value), dotScaleAuto);
+  label.textContent = state.text;
+  label.classList.toggle('bad', state.bad);
+}
+
+/**
+ * What the dot-size control should say. `dotScaleWindows` (npm run verify) lists the
+ * scales that actually decode for each shape, so an override outside them is flagged
+ * instead of silently producing something a phone may refuse.
+ */
+function dotScaleLabel(shape, value, isAuto) {
+  const win = DOT_WINDOWS[shape];
+  const auto = DOT_AUTO[shape] || 1;
+  if (isAuto) return { text: 'auto \u00b7 ' + auto + '\u00d7', bad: false };
+  const v = value.toFixed(2) + '\u00d7';
+  if (!Array.isArray(win) || !win.length) {
+    return { text: v + ' \u2014 ' + shape + ' has no scale that scans reliably', bad: true };
   }
+  const inside = win.some((x) => Math.abs(x - value) < 0.051);
+  const span = win[0] + '\u2013' + win[win.length - 1];
+  return inside
+    ? { text: v + ' (manual)', bad: false }
+    : { text: v + ' \u2014 outside the tested range for ' + shape + ' (' + span + ' scans)', bad: true };
 }
 
 /* ---------- colour swatches ---------- */
@@ -420,6 +441,7 @@ async function boot() {
   if (styles && Array.isArray(styles.dotStyles)) {
     const tiers = styles.tiers || {};
     DOT_AUTO = styles.dotAutoScale || {};
+    DOT_WINDOWS = styles.dotScaleWindows || {};
     paintGallery('dotGrid', 'dot', styles.dotStyles, tiers.dot || {});
     paintGallery('eyeGrid', 'eye', styles.eyeStyles || [], tiers.eye || {});
     $('dotCount').textContent = styles.dotStyles.length + ' shapes';
@@ -435,7 +457,7 @@ async function boot() {
    'gradientAngle', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
   $('dotScale').addEventListener('input', () => {
     dotScaleAuto = false;
-    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '\u00d7 (manual)';
+    syncNow();
     queuePreview();
   });
   $('dotScaleAuto').addEventListener('click', () => {

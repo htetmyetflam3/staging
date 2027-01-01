@@ -190,6 +190,14 @@ curl "http://localhost:3000/api/qr?payload=HELLO&dotStyle=heart&crop=11,11,8&siz
 curl "http://localhost:3000/api/qr?payload=HELLO&eyeStyle=flower&crop=2,2,11&size=300&format=svg" -o eye-preview.svg
 ```
 
+Every shape also gets a measured **dotScale window** (`npm run verify` sweeps 0.8-1.7
+against a dense card at both sizes and records which values decode), served as
+`dotScaleWindows` from `/api/styles` and used by the page's Dot size control to warn in red
+when you drag past what was proven to scan. Windows are lists, not ranges, because some
+shapes are genuinely non-contiguous — `rounded` decodes at 1.4 and 1.6 but not 1.5.
+`ring`, `star`, `star4` and `cross` have no scale in that range that decodes, which is why
+they are badged decorative.
+
 Bad or out-of-range crops fall back to the whole code. It never affects downloads: the demo
 page keeps `crop` out of the download/preview requests.
 
