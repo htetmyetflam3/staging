@@ -20,7 +20,6 @@ const path = require('path');
 const jsQR = require('jsqr');
 const { PNG } = require('pngjs');
 const { renderQR, DOT_STYLES, EYE_STYLES } = require('../lib/qr');
-const { PRESETS } = require('../lib/presets');
 const { svgToPng } = require('../lib/png');
 
 const PAYLOADS = {
@@ -30,31 +29,19 @@ const PAYLOADS = {
     'URL:https://example.com/alex', 'END:VCARD',
   ].join('\r\n'),
   url: 'https://example.com/card/alex-morgan?src=qr',
+  // A dense card with a NOTE — a realistic worst case: higher QR version, tighter modules.
+  busy: [
+    'BEGIN:VCARD', 'VERSION:3.0', 'FN:Ei Myat Phyo', 'N:Phyo;Ei Myat;;;', 'ORG:Example Co',
+    'TITLE:CTO', 'TEL;TYPE=CELL:+95-9-4123-456', 'EMAIL;TYPE=INTERNET:ei.myat.phyo@example.com',
+    'URL:https://example.com/jane',
+    'NOTE:Hi! Save my card and call me anytime. Open for freelance work.', 'END:VCARD',
+  ].join('\r\n'),
 };
 
-const NATIVE = 1200;
-const SMALL = 420;
-
-/** Area-average downsample of an RGBA PNG buffer. */
-function downscale(img, factor) {
-  const w = Math.floor(img.width / factor);
-  const h = Math.floor(img.height / factor);
-  const out = new PNG({ width: w, height: h });
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let dy = 0; dy < factor; dy++) {
-        for (let dx = 0; dx < factor; dx++) {
-          const i = ((y * factor + dy) * img.width + (x * factor + dx)) * 4;
-          r += img.data[i]; g += img.data[i + 1]; b += img.data[i + 2]; n++;
-        }
-      }
-      const o = (y * w + x) * 4;
-      out.data[o] = r / n; out.data[o + 1] = g / n; out.data[o + 2] = b / n; out.data[o + 3] = 255;
-    }
-  }
-  return out;
-}
+// Measured the way the API actually serves them: rasterise at the requested
+// pixel size (lib/png.js snaps it to whole modules) and decode each render.
+const NATIVE = 1024;
+const SMALL = 400;
 
 function decode(img, expect) {
   const res = jsQR(new Uint8ClampedArray(img.data), img.width, img.height);
@@ -63,24 +50,25 @@ function decode(img, expect) {
 
 function probe(opts, payload) {
   const { svg } = renderQR(payload, { ...opts, size: NATIVE });
-  const img = PNG.sync.read(svgToPng(svg, NATIVE));
-  const native = decode(img, payload);
-  const small = decode(downscale(img, Math.floor(NATIVE / SMALL)), payload);
+  const native = decode(PNG.sync.read(svgToPng(svg, NATIVE)), payload);
+  const { svg: svgSmall } = renderQR(payload, { ...opts, size: SMALL });
+  const small = decode(PNG.sync.read(svgToPng(svgSmall, SMALL)), payload);
   return { native, small };
 }
 
 const tierFor = (best) => (best.small ? 'safe' : best.native ? 'ok' : 'decorative');
 
-function measure(label, opts, payload = PAYLOADS.vcard) {
-  const a = probe(opts, payload);
-  const b = probe(opts, PAYLOADS.url);
-  const native = a.native || b.native;
-  const small = a.small || b.small;
+/**
+ * Conservative by design: a shape is only `safe` if it decodes on EVERY payload.
+ * An earlier `||` here badged shapes safe that fail on a dense card (e.g. one with a NOTE).
+ */
+function measure(label, opts) {
+  const runs = Object.entries(PAYLOADS).map(([k, payload]) => [k, probe(opts, payload)]);
+  const native = runs.every(([, r]) => r.native);
+  const small = runs.every(([, r]) => r.small);
   const tier = tierFor({ native, small });
-  console.log(
-    `${tier.padEnd(11)} ${label.padEnd(20)} native:${a.native ? 'y' : 'n'}/${b.native ? 'y' : 'n'}` +
-    `  small:${a.small ? 'y' : 'n'}/${b.small ? 'y' : 'n'}`
-  );
+  const cell = (pick) => runs.map(([k, r]) => `${k}:${r[pick] ? 'y' : 'n'}`).join(' ');
+  console.log(`${tier.padEnd(11)} ${label.padEnd(20)} native[${cell('native')}]  small[${cell('small')}]`);
   return tier;
 }
 
@@ -100,16 +88,6 @@ for (const [label, o] of [
   ['logo 32%', { logo: LOGO, logoSize: 0.32 }],
 ]) results[' ' + label] = { note: measure(label, { dotStyle: 'rounded', eyeStyle: 'classy-rounded', ...o }) };
 
-console.log('--- presets (both payloads, both sizes) ---');
-let presetPass = 0;
-for (const p of PRESETS) {
-  const a = probe(p.options, PAYLOADS.vcard);
-  const b = probe(p.options, PAYLOADS.url);
-  const ok = a.native && a.small && b.native && b.small;
-  if (ok) presetPass++;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${p.id.padEnd(16)} ${p.dotStyle}/${p.eyeStyle}`);
-}
-console.log(`presets: ${presetPass}/${PRESETS.length} pass`);
 
 if (!process.argv.includes('--no-json')) {
   const out = path.join(__dirname, '..', 'lib', 'scan-profiles.json');
@@ -117,7 +95,6 @@ if (!process.argv.includes('--no-json')) {
   console.log(`\nwrote ${path.relative(process.cwd(), out)}`);
 }
 
-results.presets = Object.fromEntries(PRESETS.map((p) => [p.id, p.tier]));
 const counts = { safe: 0, ok: 0, decorative: 0 };
 for (const t of Object.values(results.dot)) counts[t]++;
 for (const t of Object.values(results.eye)) counts[t]++;

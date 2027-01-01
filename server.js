@@ -18,9 +18,8 @@ const express = require('express');
 const path = require('path');
 const { renderQR, DOT_STYLES, EYE_STYLES, EC_LEVELS, DEFAULTS, DOT_AUTO_SCALE, BRIDGE_AUTO } = require('./lib/qr');
 const { buildVCard } = require('./lib/vcard');
-const { svgToPng, hasPngSupport } = require('./lib/png');
+const { svgToPng, crispSize, hasPngSupport } = require('./lib/png');
 const { galleryHTML } = require('./lib/gallery');
-const { PRESETS, BY_ID, groups } = require('./lib/presets');
 
 // Measured decode tiers from `node scripts/verify.js` (missing file = no tiers).
 let SCAN_PROFILES = null;
@@ -28,7 +27,12 @@ try { SCAN_PROFILES = require('./lib/scan-profiles.json'); } catch (_) {}
 
 const app = express();
 app.use(express.json({ limit: '12mb' })); // room for base64 logos
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  // HTML must never be cached, or an edited page can look broken in a preview tab.
+  setHeaders(res, filePath) {
+    if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+  },
+}));
 
 const STYLE_KEYS = [
   'ecLevel', 'dotStyle', 'eyeStyle', 'dotScale', 'bridge', 'fg', 'fg2', 'gradientAngle',
@@ -37,16 +41,11 @@ const STYLE_KEYS = [
 ];
 
 /**
- * Build the option set. A named preset provides the base look and any option
- * passed explicitly wins over it, so `?preset=corporate-blue&fg=%23000` works.
+ * Build the option set from the request. There is no preset layer: a look is
+ * exactly what you ask for — dotStyle + eyeStyle + fg/fg2 + bg (+ knobs).
  */
 function pickStyle(src) {
   const out = {};
-  const preset = src.preset ? BY_ID.get(String(src.preset)) : null;
-  if (src.preset && !preset) {
-    throw new Error(`Unknown preset "${src.preset}". See GET /api/presets.`);
-  }
-  if (preset) Object.assign(out, preset.options);
   for (const k of STYLE_KEYS) {
     if (src[k] !== undefined) out[k] = src[k];
   }
@@ -86,6 +85,9 @@ function sendQR(res, src) {
     res.set('X-QR-Version', String(version));
     if (format === 'png') {
       const png = svgToPng(svg, options.size);
+      // PNG is rasterised at the nearest whole-module size (crisper, more reliable scans),
+      // so tell the caller what it actually got.
+      res.set('X-QR-Rendered-Size', String(crispSize(svg, options.size)));
       res.type('image/png').send(png);
     } else {
       res.type('image/svg+xml').send(svg);
@@ -120,21 +122,6 @@ app.get('/api/styles', (_req, res) =>
     ],
   })
 );
-
-// Named looks: one parameter instead of assembling shapes + colours yourself.
-app.get('/api/presets', (req, res) => {
-  const mode = String(req.query.grouped || '').toLowerCase();
-  if (mode === '1' || mode === 'true') {
-    return res.json({ count: PRESETS.length, groups: groups(), sizes: { preview: 190, export: 1024 } });
-  }
-  res.json({
-    count: PRESETS.length,
-    presets: PRESETS.map((p) => ({
-      id: p.id, name: p.name, group: p.group, tier: p.tier,
-      dotStyle: p.dotStyle, eyeStyle: p.eyeStyle, options: p.options,
-    })),
-  });
-});
 
 // Browsable sheet of every dot / eye style — no screenshots needed.
 app.get('/gallery', (_req, res) => res.type('html').send(galleryHTML()));
