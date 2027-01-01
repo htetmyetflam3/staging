@@ -1,7 +1,7 @@
 {
-  "name": "styled-qr-vcard",
+  "name": "qrad",
   "version": "1.0.0",
-  "description": "Node.js backend that renders fully styled QR codes (dot style, eye style, gradients, logo overlay) for vCard payloads, exported as SVG/PNG.",
+  "description": "qrad — vCard QR generator: styled dot shape, eye shape, colours, gradient and logo, exported as SVG/PNG.",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {

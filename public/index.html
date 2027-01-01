@@ -3,190 +3,303 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Styled QR — vCard generator</title>
+<title>qrad — vCard QR generator</title>
+<meta name="description" content="qrad — make a styled vCard QR code: 22 dot shapes, 21 eye shapes, colours, gradient and logo. Free, self-hosted, SVG or PNG.">
+<meta name="theme-color" content="#0f172a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f7cff'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2.5' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Crect x='9' y='9' width='3' height='3' rx='1' fill='%23fff'/%3E%3Crect x='19' y='6' width='3' height='3' rx='1' fill='%23fff'/%3E%3Crect x='19' y='12' width='3' height='3' rx='1' fill='%23fff'/%3E%3Crect x='6' y='19' width='3' height='3' rx='1' fill='%23fff'/%3E%3Crect x='12' y='19' width='3' height='3' rx='1' fill='%23fff'/%3E%3Crect x='19' y='19' width='7' height='7' rx='2' fill='%23fff'/%3E%3C/svg%3E">
 <style>
-  :root { --ink:#16213e; --mut:#6b7280; --line:#e3e6ea; --accent:#4f7cff; }
-  * { box-sizing: border-box; }
-  body { margin:0; padding:20px; background:#f4f5f7; color:var(--ink);
-         font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-  .wrap { max-width:1080px; margin:0 auto; }
-  h1 { margin:0 0 2px; font-size:24px; }
-  .sub { color:var(--mut); margin:0 0 18px; font-size:14px; }
-  .sub a { color:var(--accent); text-decoration:none; }
-  .cols { display:grid; grid-template-columns:1fr 300px; gap:20px; align-items:start; }
-  @media (max-width:820px){ .cols { grid-template-columns:1fr; } .side{position:static!important} }
-  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
-  .card h2 { margin:0 0 4px; font-size:15px; }
-  .card .hint { margin:0 0 12px; font-size:13px; color:var(--mut); }
-  label { display:block; font-size:12px; color:var(--mut); margin:10px 0 3px; }
-  input[type=text],input[type=tel],input[type=email],input[type=url],input[type=number],textarea,select {
-    width:100%; padding:8px 10px; font-size:14px; border:1px solid var(--line); border-radius:8px; background:#fff; color:inherit;
+  :root {
+    --ink:#0f172a; --mut:#64748b; --line:#e2e8f0; --panel:#fff; --bg:#eef1f6;
+    --accent:#4f7cff; --accent-dim:#eef3ff; --warn:#c5221f; --ok:#137333;
+    --shadow:0 1px 2px rgba(15,23,42,.05), 0 1px 12px rgba(15,23,42,.04);
+    --r:14px;
   }
-  textarea { min-height:130px; font-family:ui-monospace,monospace; font-size:12.5px; }
-  textarea.note { min-height:64px; font-family:inherit; font-size:13.5px; }
-  .f2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
-  .f3 { display:grid; grid-template-columns:repeat(3,1fr); gap:0 12px; }
-  .badge { display:inline-block; font-size:9px; text-transform:uppercase; letter-spacing:.04em; padding:1px 6px; border-radius:20px; }
-  .badge.ok { background:#e6f4ea; color:#137333; } .badge.warn { background:#fdecea; color:#c5221f; }
-  details { margin-top:8px; }
-  summary { cursor:pointer; font-size:13.5px; color:var(--accent); padding:4px 0; }
-  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  input[type=color] { width:38px; height:30px; padding:0; border:1px solid var(--line); border-radius:6px; background:none; }
-  .chk { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--mut); margin:10px 0 0; }
-  .chk input { width:auto; }
-  .actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px; }
-  button.btn { padding:9px 18px; font-size:14px; border-radius:8px; border:1px solid var(--accent);
-               background:var(--accent); color:#fff; cursor:pointer; font-weight:600; }
-  button.btn.ghost { background:#fff; color:var(--accent); }
-  button.btn.sm { padding:6px 12px; font-size:12.5px; font-weight:500; }
-  input[type=range] { width:220px; accent-color:var(--accent); }
-  .side { position:sticky; top:20px; }
-  .loading { color:var(--mut); font-size:12.5px; padding:10px 2px; grid-column:1/-1; }
-  .err { display:none; margin-top:12px; padding:10px 12px; border-radius:8px; background:#fdecea;
-         color:#c5221f; font-size:13px; }
-  .meta { margin-top:12px; font-size:12.5px; color:var(--mut); font-family:ui-monospace,monospace; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
 
-  /* ---- shape galleries (dot + eye pickers) ---- */
-  .pickhdr { display:flex; align-items:baseline; gap:8px; margin:0 0 8px; }
-  .pickhdr b { font-size:13px; }
-  .pickhdr .now { color:var(--accent); font-weight:600; font-size:12.5px; }
-  .pickhdr .now.bad { color:#c5221f; }
+  /* ── app bar ─────────────────────────────────────────────── */
+  .appbar { background:linear-gradient(180deg,#0f172a,#16213e); border-bottom:1px solid #0b1220;
+            position:sticky; top:0; z-index:20; }
+  .bar { max-width:1200px; margin:0 auto; padding:11px 20px; display:flex; align-items:center; gap:14px; }
+  .brand { display:flex; align-items:center; gap:10px; color:#fff; }
+  .brand:hover { text-decoration:none; }
+  .mark { width:30px; height:30px; display:block; filter:drop-shadow(0 2px 6px rgba(79,124,255,.45)); }
+  .brand .name { font-size:19px; font-weight:750; letter-spacing:-.02em; }
+  .brand .tag { font-size:12px; color:#93a3bd; border-left:1px solid #33425c; padding-left:10px; margin-left:2px; }
+  .nav { margin-left:auto; display:flex; align-items:center; gap:4px; }
+  .nav a { color:#c8d3e5; font-size:13px; padding:7px 12px; border-radius:8px; }
+  .nav a:hover { background:#22304b; color:#fff; text-decoration:none; }
+  .nav a.cta { background:var(--accent); color:#fff; font-weight:600; }
+  .nav a.cta:hover { background:#3d6af0; }
+
+  /* ── layout ──────────────────────────────────────────────── */
+  .wrap { max-width:1200px; margin:0 auto; padding:20px; }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) 344px; gap:20px; align-items:start; }
+  @media (max-width:900px){ .cols { grid-template-columns:1fr; } .dock { position:static !important; } }
+  .dock { position:sticky; top:76px; display:grid; gap:16px; }
+  .build { display:grid; gap:16px; min-width:0; }
+
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:var(--r);
+           padding:18px; box-shadow:var(--shadow); }
+  .phead { display:flex; align-items:center; gap:9px; margin-bottom:4px; }
+  .phead h2 { margin:0; font-size:15px; font-weight:650; letter-spacing:-.01em; }
+  .step { width:20px; height:20px; border-radius:6px; background:var(--accent); color:#fff;
+          font-size:11px; font-weight:700; display:grid; place-items:center; flex:none; }
+  .step.ghost { background:#dbe3f0; color:#42526b; }
+  .chip { margin-left:auto; font-size:11px; color:var(--mut); background:#f1f4f9;
+          border:1px solid var(--line); padding:2px 8px; border-radius:20px; white-space:nowrap; }
+  .hint { margin:0 0 13px; font-size:13px; color:var(--mut); }
+
+  /* ── form ────────────────────────────────────────────────── */
+  label { display:block; font-size:11px; color:var(--mut); margin:11px 0 4px;
+          text-transform:uppercase; letter-spacing:.045em; font-weight:600; }
+  input[type=text],input[type=tel],input[type=email],input[type=url],input[type=number],textarea,select {
+    width:100%; padding:9px 11px; font-size:14px; border:1px solid var(--line); border-radius:9px;
+    background:#fff; color:inherit; transition:border-color .12s, box-shadow .12s; }
+  input:focus,select:focus,textarea:focus { outline:none; border-color:var(--accent);
+    box-shadow:0 0 0 3px rgba(79,124,255,.16); }
+  textarea { min-height:130px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12.5px; }
+  textarea.note { min-height:62px; font-family:inherit; font-size:13.5px; }
+  .f2 { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .f3 { display:grid; grid-template-columns:repeat(3,1fr); gap:0 14px; }
+  @media (max-width:560px){ .f2,.f3 { grid-template-columns:1fr; } }
+  details { margin-top:10px; }
+  summary { cursor:pointer; font-size:13px; color:var(--accent); padding:3px 0; font-weight:550; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  input[type=color] { width:40px; height:32px; padding:0; border:1px solid var(--line);
+                      border-radius:8px; background:none; cursor:pointer; }
+  .chk { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--mut); margin:11px 0 0;
+         text-transform:none; letter-spacing:0; font-weight:400; cursor:pointer; }
+  .chk input { width:auto; accent-color:var(--accent); }
+
+  /* ── buttons ─────────────────────────────────────────────── */
+  .btn { padding:10px 16px; font-size:14px; border-radius:9px; border:1px solid var(--accent);
+         background:var(--accent); color:#fff; cursor:pointer; font-weight:650;
+         transition:background .12s, transform .06s; }
+  .btn:hover { background:#3d6af0; }
+  .btn:active { transform:translateY(1px); }
+  .btn.ghost { background:#fff; color:var(--accent); }
+  .btn.ghost:hover { background:var(--accent-dim); }
+  .btn.sm { padding:6px 11px; font-size:12.5px; font-weight:550; }
+  .btn:disabled { opacity:.55; cursor:progress; }
+  .actions { display:flex; gap:9px; align-items:center; flex-wrap:wrap; margin-top:14px; }
+
+  /* ── shape galleries ─────────────────────────────────────── */
+  .pickhdr { display:flex; align-items:baseline; gap:9px; margin:0 0 9px; }
+  .pickhdr b { font-size:15px; font-weight:650; letter-spacing:-.01em; }
+  .pickhdr .now { color:var(--accent); font-weight:650; font-size:12.5px; }
+  .pickhdr .now.bad { color:var(--warn); }
   .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
   .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
   .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
-  .shape { border:2px solid var(--line); border-radius:9px; padding:7px 7px 4px; background:#fff; cursor:pointer;
-           font:inherit; color:inherit; transition:border-color .12s, transform .12s; }
-  .shape:hover { border-color:#c7d0dd; transform:translateY(-1px); }
+  .shape { position:relative; border:1.5px solid var(--line); border-radius:11px; padding:7px 7px 4px;
+           background:#fff; cursor:pointer; font:inherit; color:inherit;
+           transition:border-color .12s, box-shadow .12s, transform .12s; }
+  .shape:hover { border-color:#b9c6dd; transform:translateY(-1px); box-shadow:var(--shadow); }
   .shape[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.16); }
-  .shape img { width:100%; height:auto; aspect-ratio:1/1; display:block; border-radius:5px; }
-  .shape span { display:block; font-size:11.5px; font-weight:500; margin-top:3px; line-height:1.2; word-break:break-word; text-align:center; }
-  .shape.warn span::after { content:' ●'; color:#c5221f; }
-  .legend { font-size:11.5px; color:var(--mut); margin:8px 0 0; }
+  .shape[aria-pressed=true]::after { content:'✓'; position:absolute; top:-7px; right:-6px; width:19px; height:19px;
+         border-radius:50%; background:var(--accent); color:#fff; font-size:11px; font-weight:700;
+         display:grid; place-items:center; box-shadow:0 1px 4px rgba(15,23,42,.25); }
+  .shape img { width:100%; height:auto; aspect-ratio:1/1; display:block; border-radius:7px; }
+  .shape span { display:block; font-size:11.5px; font-weight:550; margin-top:4px; line-height:1.2;
+                word-break:break-word; text-align:center; }
+  .shape.warn span::after { content:' ●'; color:var(--warn); }
+  .loading { color:var(--mut); font-size:12.5px; padding:10px 2px; grid-column:1/-1; }
+  .legend { font-size:11.5px; color:var(--mut); margin:10px 0 0; }
+  .badge { display:inline-block; font-size:9.5px; text-transform:uppercase; letter-spacing:.04em;
+           padding:2px 7px; border-radius:20px; font-weight:700; }
+  .badge.ok { background:#e6f4ea; color:var(--ok); } .badge.warn { background:#fdecea; color:var(--warn); }
 
-  /* ---- colour picker ---- */
-  .swatches { display:flex; flex-wrap:wrap; gap:7px; margin-top:6px; }
+  /* ── colour picker ───────────────────────────────────────── */
+  .swatches { display:flex; flex-wrap:wrap; gap:7px; margin-top:7px; }
   .swatch { width:30px; height:30px; border-radius:8px; border:2px solid var(--line); cursor:pointer; padding:0;
-            transition:transform .1s; }
-  .swatch:hover { transform:scale(1.08); }
+            transition:transform .1s, border-color .1s; }
+  .swatch:hover { transform:scale(1.1); }
   .swatch[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.18); }
   .swatch.trans { background:linear-gradient(45deg,#fff 48%,#c9ced6 48%,#c9ced6 52%,#fff 52%); }
   .colorrow { display:flex; align-items:center; gap:9px; }
-  .colorrow code { font-size:12px; color:var(--mut); }
+  .colorrow code { font-size:12px; color:var(--mut); font-family:ui-monospace,monospace; }
+  input[type=range] { width:200px; accent-color:var(--accent); }
+
+  /* ── preview dock ────────────────────────────────────────── */
+  .canvas { border:1px solid var(--line); border-radius:11px; padding:12px; background:#fff;
+            display:grid; place-items:center; }
+  .canvas.alpha { background-image:linear-gradient(45deg,#eef1f6 25%,transparent 25%,transparent 75%,#eef1f6 75%),
+                              linear-gradient(45deg,#eef1f6 25%,transparent 25%,transparent 75%,#eef1f6 75%);
+                  background-size:16px 16px; background-position:0 0,8px 8px; }
+  .canvas img { width:100%; height:auto; display:block; border-radius:6px; }
+  .canvas img:not([src]) { display:none; }
+  .canvas .empty { color:var(--mut); font-size:12.5px; padding:26px 0; }
+  .dockrow { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+  .metaline { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; font-size:11px;
+              font-family:ui-monospace,monospace; color:var(--mut); }
+  .metaline:empty { display:none; }
+  .metaline span { background:#f1f4f9; border:1px solid var(--line); padding:2px 7px; border-radius:6px; }
+  .err { display:none; margin-top:12px; padding:10px 12px; border-radius:9px; background:#fdecea;
+         color:var(--warn); font-size:13px; border:1px solid #f6c6c2; }
+
+  /* ── footer ──────────────────────────────────────────────── */
+  .foot { border-top:1px solid var(--line); margin-top:28px; background:#fff; }
+  .foot .inner { max-width:1200px; margin:0 auto; padding:18px 20px 26px;
+                 display:flex; flex-wrap:wrap; gap:6px 18px; align-items:baseline; }
+  .foot p { margin:0; font-size:12.5px; color:var(--mut); }
+  .foot .credit { width:100%; font-size:13px; color:var(--ink); }
+  .foot .credit b { color:var(--accent); font-weight:650; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Styled vCard QR generator</h1>
-  <p class="sub">Your details → shapes → colours → download · every style free ·
-    <a href="/gallery">all shapes on one page</a> · <a href="/api/styles">/api/styles</a></p>
 
+<header class="appbar">
+  <div class="bar">
+    <a class="brand" href="/" aria-label="qrad home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#7c4dff"/></linearGradient></defs>
+        <rect width="32" height="32" rx="8.5" fill="url(#mg)"/>
+        <rect x="6" y="6" width="9" height="9" rx="2.5" fill="none" stroke="#fff" stroke-width="2.3"/>
+        <rect x="9" y="9" width="3" height="3" rx="1" fill="#fff"/>
+        <rect x="19" y="6" width="3" height="3" rx="1" fill="#fff"/>
+        <rect x="19" y="12" width="3" height="3" rx="1" fill="#fff" opacity=".75"/>
+        <rect x="6" y="19" width="3" height="3" rx="1" fill="#fff" opacity=".75"/>
+        <rect x="12" y="19" width="3" height="3" rx="1" fill="#fff"/>
+        <rect x="19" y="19" width="7" height="7" rx="2" fill="#fff"/>
+      </svg>
+      <span class="name">qrad</span>
+      <span class="tag">vCard QR generator</span>
+    </a>
+    <nav class="nav">
+      <a href="/gallery">Style gallery</a>
+      <a href="/api/styles">API</a>
+      <a class="cta" href="#fn">Start a card</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
   <div class="cols">
-    <div>
-      <!-- 1 ────────────────────────────────────────────────────────── -->
-      <div class="card">
-        <h2>1 · Contact details</h2>
-        <p class="hint">These become the vCard encoded in the QR.</p>
+    <div class="build">
+      <!-- 1 ────────────────────────────────────────────────── -->
+      <section class="panel">
+        <div class="phead"><span class="step">1</span><h2>Contact details</h2>
+          <span class="chip">encoded in the QR</span></div>
+        <p class="hint">Everything here becomes the vCard a phone reads when it scans.</p>
         <div class="f2">
-          <div><label>Full name</label><input type="text" id="fn" value="Jane Doe"></div>
-          <div><label>Company</label><input type="text" id="org" value="Acme Inc"></div>
-          <div><label>Phone</label><input type="tel" id="tel" value="+81-90-1234-5678"></div>
-          <div><label>Email</label><input type="email" id="email" value="jane@example.com"></div>
-          <div><label>Job title</label><input type="text" id="title" value="CTO"></div>
-          <div><label>Website</label><input type="url" id="url" value="https://example.com/jane"></div>
+          <div><label for="fn">Full name</label><input type="text" id="fn" value="Jane Doe"></div>
+          <div><label for="org">Company</label><input type="text" id="org" value="Acme Inc"></div>
+          <div><label for="tel">Phone</label><input type="tel" id="tel" value="+81-90-1234-5678"></div>
+          <div><label for="email">Email</label><input type="email" id="email" value="jane@example.com"></div>
+          <div><label for="title">Job title</label><input type="text" id="title" value="CTO"></div>
+          <div><label for="url">Website</label><input type="url" id="url" value="https://example.com/jane"></div>
         </div>
-        <label>Note (optional — free text, stored as NOTE in the vCard)</label>
+        <label for="note">Note (optional — free text, stored as NOTE)</label>
         <textarea id="note" class="note"
           placeholder="e.g. Hi! Save my card and call me anytime.">Hi! Thanks for scanning — save my card and call me anytime.</textarea>
         <details>
           <summary>Edit the raw vCard text instead</summary>
-          <label>Raw payload</label>
+          <label for="raw">Raw payload</label>
           <textarea id="raw" placeholder="Leave empty to build the vCard from the fields above"></textarea>
         </details>
-      </div>
+      </section>
 
-      <!-- 2 ────────────────────────────────────────────────────────── -->
-      <div class="card">
-        <div class="pickhdr"><b>2 · Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
+      <!-- 2 ────────────────────────────────────────────────── -->
+      <section class="panel">
+        <div class="pickhdr"><b>Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
         <p class="hint">Magnified patch of a real QR (8 modules across) so the shape is obvious — tap to use it.</p>
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
-        <div class="pickhdr" style="margin:16px 0 6px"><b>Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
+        <div class="pickhdr" style="margin:18px 0 6px"><span class="step ghost">·</span><b style="font-size:13px">Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
         <div class="row">
           <input type="range" id="dotScale" min="0.8" max="1.7" step="0.05" value="1" aria-label="Dot size">
           <button class="btn ghost sm" type="button" id="dotScaleAuto">reset to auto</button>
         </div>
         <p class="legend"><span class="badge ok">safe</span> passed a strict scanner test ·
           <span class="badge warn">●</span> decorative — great looks, scan-test on a phone before printing.
-          Shapes that cut away ink (star, heart, triangle, cross) are already enlarged automatically so they still scan.</p>
-      </div>
+          Shapes that cut away ink (star, heart, triangle, cross) are enlarged automatically so they still scan.</p>
+      </section>
 
-      <!-- 3 ────────────────────────────────────────────────────────── -->
-      <div class="card">
-        <div class="pickhdr"><b>3 · Eye style</b><span class="now" id="eyeNow"></span><span class="count" id="eyeCount"></span></div>
+      <!-- 3 ────────────────────────────────────────────────── -->
+      <section class="panel">
+        <div class="pickhdr"><b>Eye style</b><span class="now" id="eyeNow"></span><span class="count" id="eyeCount"></span></div>
         <p class="hint">Zoomed onto one finder pattern — that is all these change. Tap what you like.</p>
         <div class="shapes eyes" id="eyeGrid"><div class="loading">loading eye previews…</div></div>
-      </div>
+      </section>
 
-      <!-- 4 ────────────────────────────────────────────────────────── -->
-      <div class="card">
-        <h2>4 · Colours</h2>
-        <p class="hint">Applied to your real QR, not a sample. Keep good contrast with the background.</p>
+      <!-- 4 ────────────────────────────────────────────────── -->
+      <section class="panel">
+        <div class="phead"><span class="step">4</span><h2>Colours</h2>
+          <span class="chip">applied to your code</span></div>
+        <p class="hint">Keep strong contrast against the background — thin ink on a pale tint is what fails to scan.</p>
         <div class="f2">
           <div>
-            <label>Ink</label>
+            <label for="fg">Ink</label>
             <div class="colorrow"><input type="color" id="fg" value="#16213e"><code id="fgHex">#16213e</code></div>
             <div class="swatches" id="fgSwatches"></div>
           </div>
           <div>
-            <label>Background</label>
+            <label for="bg">Background</label>
             <div class="colorrow"><input type="color" id="bg" value="#ffffff"><code id="bgHex">#ffffff</code></div>
             <div class="swatches" id="bgSwatches"></div>
             <label class="chk"><input type="checkbox" id="transparent"> transparent background (PNG/SVG)</label>
           </div>
         </div>
-        <div class="f3" style="margin-top:6px">
+        <div class="f3" style="margin-top:8px">
           <div>
-            <label>Gradient end</label>
+            <label for="fg2">Gradient end</label>
             <div class="colorrow"><input type="color" id="fg2" value="#00acc1"><code id="fg2Hex">#00acc1</code></div>
           </div>
-          <div><label>Angle (°)</label><input type="number" id="gradientAngle" value="45" min="0" max="360"></div>
-          <div><label class="chk" style="margin-top:26px"><input type="checkbox" id="useGrad"> use gradient</label></div>
+          <div><label for="gradientAngle">Angle (°)</label><input type="number" id="gradientAngle" value="45" min="0" max="360"></div>
+          <div><label class="chk" style="margin-top:28px"><input type="checkbox" id="useGrad"> use gradient</label></div>
         </div>
-      </div>
+      </section>
 
-      <!-- 5 ────────────────────────────────────────────────────────── -->
-      <div class="card">
-        <h2>5 · Output <span style="font-weight:400;color:var(--mut);font-size:13px">(optional)</span></h2>
+      <!-- 5 ────────────────────────────────────────────────── -->
+      <section class="panel">
+        <div class="phead"><span class="step">5</span><h2>Output &amp; logo</h2>
+          <span class="chip">optional</span></div>
         <div class="f3">
-          <div><label>Format</label><select id="format"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
-          <div><label>Size (px)</label><input type="number" id="size" value="1024" min="128" max="4096" step="64"></div>
-          <div><label>Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
-          <div><label>Quiet zone</label><input type="number" id="quietZone" value="4" min="0" max="8"></div>
-          <div><label>Connector bars</label><input type="number" id="bridge" step="0.05" min="0" max="0.9" placeholder="auto"></div>
-          <div><label>Logo size</label><input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4"></div>
-          <div><label>Logo shape</label><select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select></div>
+          <div><label for="ecLevel">Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
+          <div><label for="quietZone">Quiet zone</label><input type="number" id="quietZone" value="4" min="0" max="8"></div>
+          <div><label for="bridge">Connector bars</label><input type="number" id="bridge" step="0.05" min="0" max="0.9" placeholder="auto"></div>
+          <div><label for="logoSize">Logo size</label><input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4"></div>
+          <div><label for="logoShape">Logo shape</label><select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select></div>
         </div>
-        <label>Logo image (optional — centre badge)</label>
+        <label for="logoFile">Logo image (optional centre badge)</label>
         <input type="file" id="logoFile" accept="image/*" style="border:none;padding-left:0">
         <label class="chk"><input type="checkbox" id="logoBg" checked> white backdrop behind logo</label>
         <div class="actions">
-          <button class="btn" id="render">Update preview</button>
-          <button class="btn ghost" id="download">Download</button>
-          <button class="btn ghost" id="copy">Copy API URL</button>
+          <button class="btn ghost sm" id="render">Refresh preview</button>
+          <button class="btn ghost sm" id="copy">Copy API URL</button>
         </div>
-        <div class="meta" id="meta"></div>
-        <div class="err" id="err"></div>
-      </div>
+      </section>
     </div>
 
-    <div class="side">
-      <div class="card">
-        <h2>Preview</h2>
-        <p class="hint" id="previewNote">900 px preview</p>
-        <img id="preview" alt="QR preview" style="width:100%;height:auto;display:block;border-radius:8px;background:#fff">
-      </div>
-    </div>
+    <aside class="dock">
+      <section class="panel">
+        <div class="phead"><h2>Live preview</h2><span class="chip" id="previewNote">900 px</span></div>
+        <div class="canvas" id="canvas"><span class="empty">building your code…</span><img id="preview" alt="QR preview"></div>
+        <div class="metaline" id="meta"></div>
+        <div class="err" id="err"></div>
+        <div class="dockrow">
+          <div><label for="format">Format</label><select id="format"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
+          <div><label for="size">Download size (px)</label><input type="number" id="size" value="1024" min="128" max="4096" step="64"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="download">Download QR</button>
+        </div>
+      </section>
+    </aside>
   </div>
-</div>
+</main>
+
+<footer class="foot">
+  <div class="inner">
+    <p><b>qrad</b> — free, self-hosted vCard QR generator · 22 dot shapes · 21 eye shapes · gradients · logo badge</p>
+    <p class="credit">This tool is created by <b>inflam3</b> for <b>Ei Myat Phyo</b></p>
+  </div>
+</footer>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -240,7 +353,7 @@ function fullRequest(extra) {
 }
 
 /* ---------- preview / download ---------- */
-let logoDataUri = null, inflight = false, queued = null;
+let logoDataUri = null, inflight = false, queued = null, previewUrl = null;
 
 function queuePreview() {
   clearTimeout(queued);
@@ -259,10 +372,20 @@ async function preview() {
       body: JSON.stringify(fullRequest({ size: 900, format: $('format').value })),
     });
     if (!res.ok) throw new Error((await res.text()).slice(0, 200) || ('HTTP ' + res.status));
-    $('preview').src = URL.createObjectURL(await res.blob());
-    $('meta').textContent = ['version', 'modules', 'encoder']
-      .map((k) => { const v = res.headers.get('X-QR-' + k.replace(/^./, (c) => c.toUpperCase())); return v ? k + ':' + v : null; })
-      .filter(Boolean).join('  ');
+    const next = URL.createObjectURL(await res.blob());
+    if (previewUrl) URL.revokeObjectURL(previewUrl); // each refresh made a new blob and never freed the last
+    previewUrl = next;
+    $('preview').src = next;
+    const empty = $('canvas').querySelector('.empty');
+    if (empty) empty.remove();
+    $('meta').innerHTML = ['version', 'modules', 'encoder', 'rendered-size']
+      .map((k) => {
+        const key = 'X-QR-' + k.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('-');
+        const v = res.headers.get(key);
+        if (!v || !/^[\w.:%+-]{1,24}$/.test(v)) return null;
+        return '<span>' + k.replace(/-/g, ' ') + ' ' + v + '</span>';
+      })
+      .filter(Boolean).join('');
   } catch (e) {
     err.style.display = 'block';
     err.textContent = String(e.message || e);
@@ -465,10 +588,11 @@ async function boot() {
     syncNow();
     preview();
   });
-  ['format', 'ecLevel', 'logoShape', 'useGrad', 'transparent'].forEach((id) => $(id).addEventListener('change', (e) => {
+  ['format', 'ecLevel', 'logoShape', 'useGrad', 'transparent'].forEach((id) => $(id).addEventListener('change', () => {
     syncColorUI();
     queuePreview();
   }));
+  $('transparent').addEventListener('change', () => $('canvas').classList.toggle('alpha', $('transparent').checked));
   ['fg', 'bg', 'fg2'].forEach((id) => $(id).addEventListener('input', () => { syncColorUI(); queuePreview(); }));
   $('logoFile').addEventListener('change', (e) => {
     const file = e.target.files[0];

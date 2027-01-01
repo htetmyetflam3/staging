@@ -138,5 +138,5 @@ app.post('/api/qr', (req, res) => sendQR(res, req.body || {}));
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Styled QR backend listening on http://0.0.0.0:${PORT} (PNG: ${hasPngSupport() ? 'yes' : 'no'})`);
+  console.log(`qrad listening on http://0.0.0.0:${PORT} (PNG: ${hasPngSupport() ? 'yes' : 'no'})`);
 });
