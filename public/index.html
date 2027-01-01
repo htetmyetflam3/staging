@@ -23,18 +23,9 @@
     width:100%; padding:8px 10px; font-size:14px; border:1px solid var(--line); border-radius:8px; background:#fff; color:inherit;
   }
   textarea { min-height:130px; font-family:ui-monospace,monospace; font-size:12.5px; }
+  textarea.note { min-height:64px; font-family:inherit; font-size:13.5px; }
   .f2 { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; }
   .f3 { display:grid; grid-template-columns:repeat(3,1fr); gap:0 12px; }
-  .presets { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:10px; }
-  .pset { border:2px solid var(--line); border-radius:10px; padding:7px; background:#fff; cursor:pointer; text-align:center;
-          font:inherit; color:inherit; transition:border-color .12s, transform .12s; }
-  .pset:hover { border-color:#c7d0dd; transform:translateY(-1px); }
-  .pset[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.14); }
-  .pset img { width:100%; height:auto; aspect-ratio:1/1; display:block; border-radius:6px; }
-  .pset b { display:block; font-size:11.5px; margin-top:5px; line-height:1.25; }
-  .pset .grp { font-size:9.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
-  .groupttl { font-size:12px; color:var(--mut); margin:14px 0 7px; text-transform:uppercase; letter-spacing:.05em; }
-  .groupttl:first-child { margin-top:0; }
   .badge { display:inline-block; font-size:9px; text-transform:uppercase; letter-spacing:.04em; padding:1px 6px; border-radius:20px; }
   .badge.ok { background:#e6f4ea; color:#137333; } .badge.warn { background:#fdecea; color:#c5221f; }
   details { margin-top:8px; }
@@ -48,20 +39,47 @@
                background:var(--accent); color:#fff; cursor:pointer; font-weight:600; }
   button.btn.ghost { background:#fff; color:var(--accent); }
   .side { position:sticky; top:20px; }
-  #preview { width:100%; aspect-ratio:1/1; background:#fff; border-radius:10px; display:block;
-             border:1px solid var(--line); }
-  .meta { font-size:12px; color:var(--mut); margin-top:8px; line-height:1.6; }
-  .err { color:#c5221f; font-size:13px; margin-top:8px; }
+  .loading { color:var(--mut); font-size:12.5px; padding:10px 2px; grid-column:1/-1; }
+  .err { display:none; margin-top:12px; padding:10px 12px; border-radius:8px; background:#fdecea;
+         color:#c5221f; font-size:13px; }
+  .meta { margin-top:12px; font-size:12.5px; color:var(--mut); font-family:ui-monospace,monospace; }
+
+  /* ---- shape galleries (dot + eye pickers) ---- */
+  .pickhdr { display:flex; align-items:baseline; gap:8px; margin:0 0 8px; }
+  .pickhdr b { font-size:13px; }
+  .pickhdr .now { color:var(--accent); font-weight:600; font-size:12.5px; }
+  .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
+  .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); gap:8px; }
+  .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); }
+  .shape { border:2px solid var(--line); border-radius:9px; padding:5px 5px 3px; background:#fff; cursor:pointer;
+           font:inherit; color:inherit; transition:border-color .12s, transform .12s; }
+  .shape:hover { border-color:#c7d0dd; transform:translateY(-1px); }
+  .shape[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.16); }
+  .shape img { width:100%; height:auto; aspect-ratio:1/1; display:block; border-radius:5px; }
+  .shape span { display:block; font-size:10px; margin-top:3px; line-height:1.2; word-break:break-word; text-align:center; }
+  .shape.warn span::after { content:' ●'; color:#c5221f; }
+  .legend { font-size:11.5px; color:var(--mut); margin:8px 0 0; }
+
+  /* ---- colour picker ---- */
+  .swatches { display:flex; flex-wrap:wrap; gap:7px; margin-top:6px; }
+  .swatch { width:30px; height:30px; border-radius:8px; border:2px solid var(--line); cursor:pointer; padding:0;
+            transition:transform .1s; }
+  .swatch:hover { transform:scale(1.08); }
+  .swatch[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,124,255,.18); }
+  .swatch.trans { background:linear-gradient(45deg,#fff 48%,#c9ced6 48%,#c9ced6 52%,#fff 52%); }
+  .colorrow { display:flex; align-items:center; gap:9px; }
+  .colorrow code { font-size:12px; color:var(--mut); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Styled QR — vCard generator</h1>
-  <p class="sub">Fill the card, tap a style, download — every style is free ·
-    <a href="/gallery">browse every dot &amp; eye style</a> · <a href="/api/presets">/api/presets</a></p>
+  <h1>Styled vCard QR generator</h1>
+  <p class="sub">Your details → shapes → colours → download · every style free ·
+    <a href="/gallery">all shapes on one page</a> · <a href="/api/styles">/api/styles</a></p>
 
   <div class="cols">
     <div>
+      <!-- 1 ────────────────────────────────────────────────────────── -->
       <div class="card">
         <h2>1 · Contact details</h2>
         <p class="hint">These become the vCard encoded in the QR.</p>
@@ -73,6 +91,9 @@
           <div><label>Job title</label><input type="text" id="title" value="CTO"></div>
           <div><label>Website</label><input type="url" id="url" value="https://example.com/jane"></div>
         </div>
+        <label>Note (optional — free text, stored as NOTE in the vCard)</label>
+        <textarea id="note" class="note"
+          placeholder="e.g. Hi! Save my card and call me anytime.">Hi! Thanks for scanning — save my card and call me anytime.</textarea>
         <details>
           <summary>Edit the raw vCard text instead</summary>
           <label>Raw payload</label>
@@ -80,38 +101,65 @@
         </details>
       </div>
 
+      <!-- 2 ────────────────────────────────────────────────────────── -->
       <div class="card">
-        <h2>2 · Pick a style</h2>
-        <p class="hint">One tap sets shapes, colours and gradient. <span class="badge ok">safe</span> passed a strict
-          scanner test; <span class="badge warn">decorative</span> looks great but test it on a phone before printing.</p>
-        <div id="presetGrid"></div>
+        <div class="pickhdr"><b>2 · Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
+        <p class="hint">Live previews — every tile is a real QR rendered with that module shape. Tap to use it.</p>
+        <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
+        <p class="legend"><span class="badge ok">safe</span> passed a strict scanner test ·
+          <span class="badge warn">●</span> decorative — great looks, scan-test on a phone before printing.</p>
       </div>
 
+      <!-- 3 ────────────────────────────────────────────────────────── -->
       <div class="card">
-        <h2>3 · Fine-tune <span style="font-weight:400;color:var(--mut);font-size:13px">(optional)</span></h2>
-        <details>
-          <summary>Show all options — switches to Custom</summary>
-          <div class="f3">
-            <div><label>Dot style</label><select id="dotStyle"></select></div>
-            <div><label>Eye style</label><select id="eyeStyle"></select></div>
-            <div><label>Format</label><select id="format"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
-            <div><label>Size (px)</label><input type="number" id="size" value="1024" min="128" max="4096" step="64"></div>
-            <div><label>Foreground</label><input type="color" id="fg" value="#16213e"></div>
-            <div><label>Gradient end</label><input type="color" id="fg2" value="#00acc1"></div>
-            <div><label>Angle (°)</label><input type="number" id="gradientAngle" value="45" min="0" max="360"></div>
-            <div><label>Module scale</label><input type="number" id="dotScale" step="0.05" placeholder="auto"></div>
-            <div><label>Connector bars</label><input type="number" id="bridge" step="0.05" min="0" max="0.9" placeholder="auto"></div>
-            <div><label>Quiet zone</label><input type="number" id="quietZone" value="4" min="0" max="8"></div>
-            <div><label>Background</label><input type="color" id="bg" value="#ffffff"></div>
-            <div><label>Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
-            <div><label>Logo size</label><input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4"></div>
-            <div><label>Logo shape</label><select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select></div>
-            <div><label>Logo image</label><input type="file" id="logoFile" accept="image/*" style="border:none;padding-left:0"></div>
+        <div class="pickhdr"><b>3 · Eye style</b><span class="now" id="eyeNow"></span><span class="count" id="eyeCount"></span></div>
+        <p class="hint">The three finder patterns in the corners. Same idea — tap what you like.</p>
+        <div class="shapes eyes" id="eyeGrid"><div class="loading">loading eye previews…</div></div>
+      </div>
+
+      <!-- 4 ────────────────────────────────────────────────────────── -->
+      <div class="card">
+        <h2>4 · Colours</h2>
+        <p class="hint">Applied to your real QR, not a sample. Keep good contrast with the background.</p>
+        <div class="f2">
+          <div>
+            <label>Ink</label>
+            <div class="colorrow"><input type="color" id="fg" value="#16213e"><code id="fgHex">#16213e</code></div>
+            <div class="swatches" id="fgSwatches"></div>
           </div>
-          <label class="chk"><input type="checkbox" id="useGrad"> use gradient (fg → fg2)</label>
-          <label class="chk"><input type="checkbox" id="transparent"> transparent background</label>
-          <label class="chk"><input type="checkbox" id="logoBg" checked> white backdrop behind logo</label>
-        </details>
+          <div>
+            <label>Background</label>
+            <div class="colorrow"><input type="color" id="bg" value="#ffffff"><code id="bgHex">#ffffff</code></div>
+            <div class="swatches" id="bgSwatches"></div>
+            <label class="chk"><input type="checkbox" id="transparent"> transparent background (PNG/SVG)</label>
+          </div>
+        </div>
+        <div class="f3" style="margin-top:6px">
+          <div>
+            <label>Gradient end</label>
+            <div class="colorrow"><input type="color" id="fg2" value="#00acc1"><code id="fg2Hex">#00acc1</code></div>
+          </div>
+          <div><label>Angle (°)</label><input type="number" id="gradientAngle" value="45" min="0" max="360"></div>
+          <div><label class="chk" style="margin-top:26px"><input type="checkbox" id="useGrad"> use gradient</label></div>
+        </div>
+      </div>
+
+      <!-- 5 ────────────────────────────────────────────────────────── -->
+      <div class="card">
+        <h2>5 · Output <span style="font-weight:400;color:var(--mut);font-size:13px">(optional)</span></h2>
+        <div class="f3">
+          <div><label>Format</label><select id="format"><option value="png">PNG</option><option value="svg">SVG</option></select></div>
+          <div><label>Size (px)</label><input type="number" id="size" value="1024" min="128" max="4096" step="64"></div>
+          <div><label>Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
+          <div><label>Quiet zone</label><input type="number" id="quietZone" value="4" min="0" max="8"></div>
+          <div><label>Module scale</label><input type="number" id="dotScale" step="0.05" min="0.4" max="1.8" placeholder="auto"></div>
+          <div><label>Connector bars</label><input type="number" id="bridge" step="0.05" min="0" max="0.9" placeholder="auto"></div>
+          <div><label>Logo size</label><input type="number" id="logoSize" value="0.22" step="0.01" min="0" max="0.4"></div>
+          <div><label>Logo shape</label><select id="logoShape"><option>rounded</option><option>square</option><option>circle</option></select></div>
+        </div>
+        <label>Logo image (optional — centre badge)</label>
+        <input type="file" id="logoFile" accept="image/*" style="border:none;padding-left:0">
+        <label class="chk"><input type="checkbox" id="logoBg" checked> white backdrop behind logo</label>
         <div class="actions">
           <button class="btn" id="render">Update preview</button>
           <button class="btn ghost" id="download">Download</button>
@@ -125,8 +173,8 @@
     <div class="side">
       <div class="card">
         <h2>Preview</h2>
-        <img id="preview" alt="QR preview">
-        <div class="meta" id="curStyle"></div>
+        <p class="hint" id="previewNote">900 px preview</p>
+        <img id="preview" alt="QR preview" style="width:100%;height:auto;display:block;border-radius:8px;background:#fff">
       </div>
     </div>
   </div>
@@ -134,31 +182,30 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SAMPLE = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Style Preview\r\nORG:Acme\r\nTEL:+81-90-0000-0000\r\nEND:VCARD';
+const SAMPLE = 'BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Shape Preview\r\nTEL;TYPE=CELL:+81-90-0000-0000\r\nEND:VCARD';
 
-let PRESETS = [];
-let currentPreset = 'corporate-blue';
-let customMode = false;
-let logoDataUri = null;
+/* Tile previews use a fixed neutral ink so you compare SHAPES, not colours. */
+const TILE_INK = '#16213e';
 
-/* ---------- what to encode ---------- */
+/* current picks (no presets — everything is chosen explicitly) */
+const sel = { dot: 'rounded', eye: 'classy-rounded' };
+
+/* ---------- request building ---------- */
 function payloadParams() {
   const raw = $('raw').value.trim();
   if (raw) return { payload: raw };
   const v = {};
-  for (const k of ['fn', 'org', 'tel', 'email', 'title', 'url']) {
+  for (const k of ['fn', 'org', 'tel', 'email', 'title', 'url', 'note']) {
     const val = $(k).value.trim();
     if (val) v[k] = val;
   }
   return { vcard: v };
 }
 
-/* ---------- how it looks ---------- */
 function styleParams() {
-  if (!customMode) return { preset: currentPreset };
   const o = {
-    dotStyle: $('dotStyle').value,
-    eyeStyle: $('eyeStyle').value,
+    dotStyle: sel.dot,
+    eyeStyle: sel.eye,
     ecLevel: $('ecLevel').value,
     fg: $('fg').value,
     gradientAngle: Number($('gradientAngle').value),
@@ -175,59 +222,60 @@ function styleParams() {
 }
 
 function fullRequest(extra) {
-  const req = Object.assign({}, payloadParams(), styleParams(), extra || {});
+  const req = { ...payloadParams(), ...styleParams(), ...extra };
   if (logoDataUri) req.logo = logoDataUri;
   return req;
 }
 
-/* ---------- preview ---------- */
-let timer = null;
-const queuePreview = () => { clearTimeout(timer); timer = setTimeout(preview, 300); };
+/* ---------- preview / download ---------- */
+let logoDataUri = null, inflight = false, queued = null;
 
-async function preview() {
-  const body = fullRequest({ size: 900, format: 'svg' });
-  if (!body.payload && !body.vcard.fn && !body.vcard.tel && !body.vcard.email) {
-    $('err').textContent = 'Add a name, phone or email (or raw payload).'; return;
-  }
-  $('err').textContent = '';
-  const res = await fetch('/api/qr', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    let msg = 'HTTP ' + res.status;
-    try { msg = (await res.json()).error; } catch (_) {}
-    $('err').textContent = msg; return;
-  }
-  $('preview').src = URL.createObjectURL(await res.blob());
-  const p = PRESETS.find((x) => x.id === currentPreset);
-  $('meta').textContent =
-    'QR version ' + res.headers.get('X-QR-Version') + ' (' + res.headers.get('X-QR-Modules') + ' modules)';
-  $('curStyle').innerHTML = customMode
-    ? '<b>Custom</b> — using the fine-tune panel'
-    : '<b>' + (p ? p.name : currentPreset) + '</b>' + (p
-      ? '<br><span style="color:var(--mut)">dots ' + p.dotStyle + ' · eyes ' + p.eyeStyle +
-        ' · <span class="badge ' + (p.tier === 'safe' ? 'ok' : 'warn') + '">' + p.tier + '</span></span>'
-      : '');
+function queuePreview() {
+  clearTimeout(queued);
+  queued = setTimeout(preview, 300);
 }
 
-/* ---------- download + copy ---------- */
-async function download() {
-  const size = Number($('size').value) || 1024;
-  const format = $('format').value;
-  $('download').disabled = true;
+async function preview() {
+  if (inflight) { queuePreview(); return; }
+  inflight = true;
+  const err = $('err');
+  err.style.display = 'none';
   try {
     const res = await fetch('/api/qr', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fullRequest({ size, format })),
+      body: JSON.stringify(fullRequest({ size: 900, format: $('format').value })),
     });
-    if (!res.ok) throw new Error((await res.json()).error);
+    if (!res.ok) throw new Error((await res.text()).slice(0, 200) || ('HTTP ' + res.status));
+    $('preview').src = URL.createObjectURL(await res.blob());
+    $('meta').textContent = ['version', 'modules', 'encoder']
+      .map((k) => { const v = res.headers.get('X-QR-' + k.replace(/^./, (c) => c.toUpperCase())); return v ? k + ':' + v : null; })
+      .filter(Boolean).join('  ');
+  } catch (e) {
+    err.style.display = 'block';
+    err.textContent = String(e.message || e);
+  } finally {
+    inflight = false;
+  }
+}
+
+async function download() {
+  $('download').disabled = true;
+  try {
+    const fmt = $('format').value;
+    const res = await fetch('/api/qr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fullRequest({ size: Number($('size').value) || 1024, format: fmt })),
+    });
+    if (!res.ok) throw new Error((await res.text()).slice(0, 200) || ('HTTP ' + res.status));
+    const blob = await res.blob();
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(await res.blob());
-    a.download = 'qr-' + (customMode ? 'custom' : currentPreset) + '-' + size + '.' + format;
+    a.href = URL.createObjectURL(blob);
+    a.download = (payloadParams().vcard && payloadParams().vcard.fn ? payloadParams().vcard.fn : 'qr').replace(/[^\w.-]+/g, '-') + '.' + fmt;
     a.click();
   } catch (e) {
-    $('err').textContent = e.message;
+    const err = $('err'); err.style.display = 'block'; err.textContent = String(e.message || e);
   } finally {
     $('download').disabled = false;
   }
@@ -237,7 +285,7 @@ function copyUrl() {
   const q = new URLSearchParams();
   const req = fullRequest({ size: 1024, format: 'png' });
   if (req.payload) q.set('payload', req.payload);
-  else for (const [k, v] of Object.entries(req.vcard)) q.set(k, v);
+  else for (const [k, v] of Object.entries(req.vcard || {})) q.set(k, v);
   for (const [k, v] of Object.entries(req)) {
     if (['payload', 'vcard', 'logo'].includes(k) || v == null) continue;
     q.set(k, String(v));
@@ -248,50 +296,126 @@ function copyUrl() {
     .catch(() => prompt('API URL', url));
 }
 
-/* ---------- style cards ---------- */
-function paintPresets() {
-  const byGroup = {};
-  PRESETS.forEach((p) => { (byGroup[p.group] = byGroup[p.group] || []).push(p); });
-  $('presetGrid').innerHTML = Object.entries(byGroup).map(([group, list]) =>
-    '<div class="groupttl">' + group + '</div><div class="presets">' + list.map((p) =>
-      '<button class="pset" type="button" data-id="' + p.id + '" aria-pressed="' + (p.id === currentPreset) + '">' +
-        '<img loading="lazy" alt="' + p.name + '" src="/api/qr?payload=' + encodeURIComponent(SAMPLE) +
-          '&preset=' + p.id + '&size=180&quietZone=3&format=svg">' +
-        '<b>' + p.name + '</b><span class="grp">' + (p.tier === 'safe' ? '' : 'decorative') + '</span>' +
-      '</button>').join('') + '</div>').join('');
-  $('presetGrid').querySelectorAll('.pset').forEach((btn) => btn.addEventListener('click', () => {
-    currentPreset = btn.dataset.id;
-    customMode = false;
-    $('presetGrid').querySelectorAll('.pset').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+/* ---------- shape galleries ---------- */
+function tileSrc(kind, value) {
+  const q = new URLSearchParams({ payload: SAMPLE, size: 150, quietZone: 3, format: 'svg', fg: TILE_INK });
+  if (kind === 'dot') { q.set('dotStyle', value); q.set('eyeStyle', 'rounded'); }
+  else { q.set('eyeStyle', value); q.set('dotStyle', 'rounded'); }
+  return '/api/qr?' + q.toString();
+}
+
+function paintGallery(gridId, kind, list, tiers) {
+  $(gridId).innerHTML = list.map((v) => {
+    const decorative = tiers && tiers[v] && tiers[v] !== 'safe';
+    return '<button class="shape' + (decorative ? ' warn' : '') + '" type="button" data-value="' + v + '"' +
+      ' aria-pressed="' + (sel[kind] === v) + '"' +
+      ' title="' + v + (decorative ? ' — decorative: verify on a phone' : ' — scan-safe') + '">' +
+      '<img loading="lazy" alt="' + v + '" src="' + tileSrc(kind, v) + '"><span>' + v + '</span></button>';
+  }).join('');
+  $(gridId).querySelectorAll('.shape').forEach((btn) => btn.addEventListener('click', () => {
+    sel[kind] = btn.dataset.value;
+    $(gridId).querySelectorAll('.shape').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    syncNow();
     preview();
   }));
 }
 
-/* ---------- boot ---------- */
-async function boot() {
-  const [styles, presets] = await Promise.all([
-    fetch('/api/styles').then((r) => r.json()),
-    fetch('/api/presets').then((r) => r.json()),
-  ]);
-  PRESETS = presets.presets;
-  $('dotStyle').innerHTML = styles.dotStyles.map((v) => '<option>' + v + '</option>').join('');
-  $('eyeStyle').innerHTML = styles.eyeStyles.map((v) => '<option>' + v + '</option>').join('');
-  $('dotStyle').value = 'rounded';
-  $('eyeStyle').value = 'classy-rounded';
-  paintPresets();
+function syncNow() {
+  $('dotNow').textContent = sel.dot;
+  $('eyeNow').textContent = sel.eye;
+}
 
-  ['fn', 'org', 'tel', 'email', 'title', 'url', 'raw'].forEach((id) => $(id).addEventListener('input', queuePreview));
-  document.querySelectorAll('details summary')[1].parentElement.addEventListener('change', (e) => {
-    if (e.target.id === 'logoFile') return;
-    customMode = true;
-    $('presetGrid').querySelectorAll('.pset').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-    preview();
+/* ---------- colour swatches ---------- */
+const FG_COLORS = ['#16213e', '#000000', '#0d47a1', '#00695c', '#2e7d32', '#4a148c',
+                   '#b71c1c', '#bf360c', '#37474f', '#5d4037'];
+const BG_COLORS = ['#ffffff', '#f4f5f7', '#fff8e1', '#e8f5e9', '#e3f2fd', '#fce4ec'];
+
+function paintSwatches(boxId, inputId, hexId, colors, allowTransparent) {
+  const input = $(inputId);
+  $(boxId).innerHTML = colors.map((c) =>
+    '<button class="swatch" type="button" data-c="' + c + '" style="background:' + c + '"' +
+    ' aria-pressed="' + (input.value.toLowerCase() === c) + '" title="' + c + '"></button>').join('') +
+    (allowTransparent ? '<button class="swatch trans" type="button" data-trans="1" title="transparent" aria-pressed="false"></button>' : '');
+  $(boxId).querySelectorAll('.swatch').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.trans) {
+      $('transparent').checked = !$('transparent').checked;
+    } else {
+      input.value = b.dataset.c;
+      if (allowTransparent) $('transparent').checked = false;
+    }
+    syncColorUI();
+    queuePreview();
+  }));
+}
+
+function syncColorUI() {
+  [['fg', 'fgHex'], ['fg2', 'fg2Hex'], ['bg', 'bgHex']].forEach(([id, out]) => {
+    $(out).textContent = $(id).value.toLowerCase();
   });
+  $('fgSwatches').querySelectorAll('.swatch[data-c]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.c === $('fg').value.toLowerCase())));
+  $('bgSwatches').querySelectorAll('.swatch[data-c]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.c === $('bg').value.toLowerCase() && !$('transparent').checked)));
+  const t = $('bgSwatches').querySelector('.swatch.trans');
+  if (t) t.setAttribute('aria-pressed', String($('transparent').checked));
+}
+
+/* ---------- boot ---------- */
+function showBootError(msg) {
+  const box = $('err');
+  if (!box) return;
+  box.style.display = 'block';
+  box.innerHTML = '<b>Shape list could not load.</b> ' + msg +
+    '<br>Start the server (<code>npm install &amp;&amp; npm start</code>) and hard-refresh (Shift+Reload).';
+}
+
+async function getJSON(url) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error(url + ' → HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      if (i === 1) throw e;
+      await new Promise((res) => setTimeout(res, 400));
+    }
+  }
+}
+
+async function boot() {
+  paintSwatches('fgSwatches', 'fg', 'fgHex', FG_COLORS, false);
+  paintSwatches('bgSwatches', 'bg', 'bgHex', BG_COLORS, true);
+  syncColorUI();
+
+  let styles = null;
+  try { styles = await getJSON('/api/styles'); }
+  catch (e) { showBootError(String(e.message || e)); }
+
+  if (styles && Array.isArray(styles.dotStyles)) {
+    const tiers = styles.tiers || {};
+    paintGallery('dotGrid', 'dot', styles.dotStyles, tiers.dot || {});
+    paintGallery('eyeGrid', 'eye', styles.eyeStyles || [], tiers.eye || {});
+    $('dotCount').textContent = styles.dotStyles.length + ' shapes';
+    $('eyeCount').textContent = (styles.eyeStyles || []).length + ' shapes';
+    if (!styles.dotStyles.includes(sel.dot)) sel.dot = styles.dotStyles[0];
+    if ((styles.eyeStyles || []).includes(sel.eye) === false) sel.eye = (styles.eyeStyles || [])[0];
+  } else {
+    $('dotGrid').innerHTML = $('eyeGrid').innerHTML = '<div class="loading">shape feed unavailable</div>';
+  }
+  syncNow();
+
+  ['fn', 'org', 'tel', 'email', 'title', 'url', 'note', 'raw', 'size', 'quietZone',
+   'gradientAngle', 'dotScale', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
+  ['format', 'ecLevel', 'logoShape', 'useGrad', 'transparent'].forEach((id) => $(id).addEventListener('change', (e) => {
+    syncColorUI();
+    queuePreview();
+  }));
+  ['fg', 'bg', 'fg2'].forEach((id) => $(id).addEventListener('input', () => { syncColorUI(); queuePreview(); }));
   $('logoFile').addEventListener('change', (e) => {
     const file = e.target.files[0];
-    if (!file) { logoDataUri = null; customMode = true; return preview(); }
+    if (!file) { logoDataUri = null; return preview(); }
     const fr = new FileReader();
-    fr.onload = () => { logoDataUri = fr.result; customMode = true; preview(); };
+    fr.onload = () => { logoDataUri = fr.result; preview(); };
     fr.readAsDataURL(file);
   });
   $('render').addEventListener('click', preview);

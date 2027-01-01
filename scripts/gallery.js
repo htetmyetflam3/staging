@@ -75,12 +75,6 @@ function montage(title, styles, images, cols) {
   return out;
 }
 
-// named presets
-const { PRESETS } = require('../lib/presets');
-const presetImgs = {};
-for (const pr of PRESETS) presetImgs[pr.id] = b64(svgToPngNative(renderQR(PAYLOAD, { ...pr.options, size: TILE, quietZone: 3 }).svg));
-fs.writeFileSync(path.join(OUT, 'gallery-presets.png'), svgToPngNative(
-  montage('Named presets - request with preset=ID', PRESETS.map((p) => p.id), presetImgs, COLS)));
 
 const dotImages = writeDir(path.join(OUT, 'dots'), DOT_STYLES, 'dotStyle', { eyeStyle: 'rounded' });
 const eyeImages = writeDir(path.join(OUT, 'eyes'), EYE_STYLES, 'eyeStyle', { dotStyle: 'rounded' });
@@ -89,5 +83,5 @@ fs.writeFileSync(path.join(OUT, 'gallery-dots.png'), svgToPngNative(montage('Dot
 fs.writeFileSync(path.join(OUT, 'gallery-eyes.png'), svgToPngNative(montage('Eye styles (' + EYE_STYLES.length + ')', EYE_STYLES, eyeImages, COLS)));
 
 console.log(`Gallery written: ${DOT_STYLES.length} dot + ${EYE_STYLES.length} eye styles`);
-console.log(`  samples/gallery-dots.png, samples/gallery-eyes.png, samples/gallery-presets.png`);
+console.log(`  samples/gallery-dots.png, samples/gallery-eyes.png`);
 console.log(`  samples/dots/*.png (${DOT_STYLES.length}), samples/eyes/*.png (${EYE_STYLES.length})`);
