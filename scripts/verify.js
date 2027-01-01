@@ -20,6 +20,7 @@ const path = require('path');
 const jsQR = require('jsqr');
 const { PNG } = require('pngjs');
 const { renderQR, DOT_STYLES, EYE_STYLES } = require('../lib/qr');
+const { PRESETS } = require('../lib/presets');
 const { svgToPng } = require('../lib/png');
 
 const PAYLOADS = {
@@ -99,12 +100,24 @@ for (const [label, o] of [
   ['logo 32%', { logo: LOGO, logoSize: 0.32 }],
 ]) results[' ' + label] = { note: measure(label, { dotStyle: 'rounded', eyeStyle: 'classy-rounded', ...o }) };
 
+console.log('--- presets (both payloads, both sizes) ---');
+let presetPass = 0;
+for (const p of PRESETS) {
+  const a = probe(p.options, PAYLOADS.vcard);
+  const b = probe(p.options, PAYLOADS.url);
+  const ok = a.native && a.small && b.native && b.small;
+  if (ok) presetPass++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${p.id.padEnd(16)} ${p.dotStyle}/${p.eyeStyle}`);
+}
+console.log(`presets: ${presetPass}/${PRESETS.length} pass`);
+
 if (!process.argv.includes('--no-json')) {
   const out = path.join(__dirname, '..', 'lib', 'scan-profiles.json');
   fs.writeFileSync(out, JSON.stringify(results, null, 2) + '\n');
   console.log(`\nwrote ${path.relative(process.cwd(), out)}`);
 }
 
+results.presets = Object.fromEntries(PRESETS.map((p) => [p.id, p.tier]));
 const counts = { safe: 0, ok: 0, decorative: 0 };
 for (const t of Object.values(results.dot)) counts[t]++;
 for (const t of Object.values(results.eye)) counts[t]++;

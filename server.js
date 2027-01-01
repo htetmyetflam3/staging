@@ -20,6 +20,7 @@ const { renderQR, DOT_STYLES, EYE_STYLES, EC_LEVELS, DEFAULTS, DOT_AUTO_SCALE, B
 const { buildVCard } = require('./lib/vcard');
 const { svgToPng, hasPngSupport } = require('./lib/png');
 const { galleryHTML } = require('./lib/gallery');
+const { PRESETS, BY_ID, groups } = require('./lib/presets');
 
 // Measured decode tiers from `node scripts/verify.js` (missing file = no tiers).
 let SCAN_PROFILES = null;
@@ -35,8 +36,17 @@ const STYLE_KEYS = [
   'logoBgColor', 'logoPadding', 'logoShape',
 ];
 
+/**
+ * Build the option set. A named preset provides the base look and any option
+ * passed explicitly wins over it, so `?preset=corporate-blue&fg=%23000` works.
+ */
 function pickStyle(src) {
   const out = {};
+  const preset = src.preset ? BY_ID.get(String(src.preset)) : null;
+  if (src.preset && !preset) {
+    throw new Error(`Unknown preset "${src.preset}". See GET /api/presets.`);
+  }
+  if (preset) Object.assign(out, preset.options);
   for (const k of STYLE_KEYS) {
     if (src[k] !== undefined) out[k] = src[k];
   }
@@ -110,6 +120,21 @@ app.get('/api/styles', (_req, res) =>
     ],
   })
 );
+
+// Named looks: one parameter instead of assembling shapes + colours yourself.
+app.get('/api/presets', (req, res) => {
+  const mode = String(req.query.grouped || '').toLowerCase();
+  if (mode === '1' || mode === 'true') {
+    return res.json({ count: PRESETS.length, groups: groups(), sizes: { preview: 190, export: 1024 } });
+  }
+  res.json({
+    count: PRESETS.length,
+    presets: PRESETS.map((p) => ({
+      id: p.id, name: p.name, group: p.group, tier: p.tier,
+      dotStyle: p.dotStyle, eyeStyle: p.eyeStyle, options: p.options,
+    })),
+  });
+});
 
 // Browsable sheet of every dot / eye style — no screenshots needed.
 app.get('/gallery', (_req, res) => res.type('html').send(galleryHTML()));

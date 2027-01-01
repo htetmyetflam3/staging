@@ -20,7 +20,43 @@ npm install
 npm start          # http://localhost:3000
 ```
 
-Open http://localhost:3000 for a demo page with every styling option.
+Open http://localhost:3000 for the demo page: fill in the contact fields, tap a style
+card, download. http://localhost:3000/gallery shows every style and preset side by side.
+
+## The simple way: presets
+
+Instead of choosing shapes and colours yourself, ask for one of **24 named looks** —
+a single parameter sets dots, eyes, colours and gradient:
+
+```bash
+curl "http://localhost:3000/api/qr?fn=Jane%20Doe&tel=%2B81-90-1234-5678&email=jane@example.com&preset=corporate-blue&size=1024&format=png" -o card.png
+```
+
+```bash
+curl -X POST http://localhost:3000/api/qr -H 'Content-Type: application/json' \
+  -d '{"vcard":{"fn":"Jane Doe","tel":"+81-90-1234-5678"},"preset":"sakura","format":"svg"}' -o card.svg
+```
+
+`GET /api/presets` lists them (add `?grouped=1` for grouped-by-category).
+
+| Group | Presets |
+|---|---|
+| Minimal | `classic` `soft` `pin-dot` `squircle-mono` `quiet-ring` |
+| Corporate | `corporate-blue` `navy-cyan` `exec-purple` `slate-steel` `tech-teal` |
+| Creative | `sunset-heart` `berry-petal` `ocean-drop` `forest-hex` `bloom` `terracotta` |
+| Bold | `crimson` `midnight` `gold-lux` `indigo-neon` `leaf-green` |
+| Seasonal | `sakura` `matcha` `sparkle` |
+
+Contact sheet: `samples/gallery-presets.png`.
+
+**Every preset is decode-tested.** `npm run verify` renders each preset and reads it
+back with jsQR — at 1200 px *and* downscaled to 420 px — against both a dense 9-field
+vCard and a short URL. All 24 pass. Shapes that could not pass reliably were replaced or
+given an explicit `dotScale` (that is why, for example, `sparkle` uses `plus` modules
+rather than `star4`). Anything still in the full list below remains available if you want
+to trade guaranteed scanning for a specific look.
+
+Explicit options always override a preset, so `?preset=navy-cyan&fg=%23000000` works.
 
 ## API
 
@@ -59,7 +95,8 @@ GET /api/qr?fn=Jane%20Doe&tel=%2B81-90-1234-5678&email=jane%40example.com&format
 GET /api/vcard?fn=Jane%20Doe&tel=%2B81-90-1234-5678
 ```
 
-### `GET /api/styles` — list all available options and defaults
+### `GET /api/styles` — all options, defaults and measured tiers
+### `GET /api/presets` — the 24 named looks (`?grouped=1` to group by category)
 
 ## Payload options
 
@@ -166,14 +203,20 @@ server.js           Express API (endpoints above)
 lib/qr.js           QR matrix + styled SVG renderer (shape library, gradient, logo)
 lib/vcard.js        vCard 3.0 builder (escaping, line folding)
 lib/png.js          SVG -> PNG via resvg (optional dependency)
+lib/presets.js      24 named looks (decode-tested)
 lib/gallery.js      /gallery page builder
 lib/scan-profiles.json  measured decode tiers (npm run verify)
 scripts/gallery.js  contact sheets + per-style PNGs
 scripts/showcase.js samples/*.png
-scripts/verify.js   decode test / tier measurement
+scripts/verify.js   decode test: styles, logos and presets
+scripts/tune-presets.js  searches dotScale/bridge/shape fixes for a preset
 public/index.html   demo page, dropdowns loaded from /api/styles
 samples/            committed example outputs
 ```
+
+Adding a preset: append one `P(id, name, group, dot, eye, colors, extra)` line in
+`lib/presets.js`, then `npm run verify` — a preset that does not decode at both sizes
+should be tuned with `node scripts/tune-presets.js` instead of shipped.
 
 Adding a shape: drop a `(cx, cy, r) => pathData` entry in `SHAPES` (lib/qr.js), add its
 name to `DOT_STYLES` / `EYE_STYLES`, and (for eyes) one line in `EYE_SPEC` describing the
