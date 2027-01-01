@@ -110,7 +110,7 @@
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
         <div class="pickhdr" style="margin:16px 0 6px"><b>Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
         <div class="row">
-          <input type="range" id="dotScale" min="0.8" max="1.7" step="0.05" value="1.1" aria-label="Dot size">
+          <input type="range" id="dotScale" min="0.8" max="1.7" step="0.05" value="1" aria-label="Dot size">
           <button class="btn ghost sm" type="button" id="dotScaleAuto">reset to auto</button>
         </div>
         <p class="legend"><span class="badge ok">safe</span> passed a strict scanner test ·
@@ -198,6 +198,7 @@ const TILE_INK = '#16213e';
 /* current picks (no presets — everything is chosen explicitly) */
 const sel = { dot: 'rounded', eye: 'classy-rounded' };
 let dotScaleAuto = true; // sparse shapes get a measured auto boost; the slider overrides it
+let DOT_AUTO = {};       // shape -> measured auto boost, from /api/styles
 
 /* ---------- request building ---------- */
 function payloadParams() {
@@ -337,9 +338,17 @@ function paintGallery(gridId, kind, list, tiers) {
   }));
 }
 
+/** Reflect the current picks, including what "auto" really means for this dot shape. */
 function syncNow() {
   $('dotNow').textContent = sel.dot;
   $('eyeNow').textContent = sel.eye;
+  const auto = DOT_AUTO[sel.dot] || 1;
+  if (dotScaleAuto) {
+    $('dotScale').value = auto;         // thumb shows the auto value...
+    $('dotScaleNow').textContent = 'auto \u00b7 ' + auto + '\u00d7'; // ...but nothing is sent
+  } else {
+    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '\u00d7 (manual)';
+  }
 }
 
 /* ---------- colour swatches ---------- */
@@ -410,6 +419,7 @@ async function boot() {
 
   if (styles && Array.isArray(styles.dotStyles)) {
     const tiers = styles.tiers || {};
+    DOT_AUTO = styles.dotAutoScale || {};
     paintGallery('dotGrid', 'dot', styles.dotStyles, tiers.dot || {});
     paintGallery('eyeGrid', 'eye', styles.eyeStyles || [], tiers.eye || {});
     $('dotCount').textContent = styles.dotStyles.length + ' shapes';
@@ -425,12 +435,12 @@ async function boot() {
    'gradientAngle', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
   $('dotScale').addEventListener('input', () => {
     dotScaleAuto = false;
-    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '×';
+    $('dotScaleNow').textContent = Number($('dotScale').value).toFixed(2) + '\u00d7 (manual)';
     queuePreview();
   });
   $('dotScaleAuto').addEventListener('click', () => {
     dotScaleAuto = true;
-    $('dotScaleNow').textContent = 'auto';
+    syncNow();
     preview();
   });
   ['format', 'ecLevel', 'logoShape', 'useGrad', 'transparent'].forEach((id) => $(id).addEventListener('change', (e) => {
