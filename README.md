@@ -21,9 +21,15 @@ npm start          # http://localhost:3000
 ```
 
 Open http://localhost:3000 for the demo page: type your contact details, then pick a
-**dot style** from a gallery of live previews, an **eye style** from another gallery, and
-the **colours** (ink + background, optional gradient) from the colour picker. Download.
-http://localhost:3000/gallery shows every shape on one sheet.
+**dot style** from a gallery of magnified previews, an **eye style** from another gallery,
+a **dot size**, and the **colours** (ink + background, optional gradient) from the colour
+picker. Download. http://localhost:3000/gallery shows every shape on one sheet.
+
+Tiles are magnified patches of a real QR, not whole codes: a 25-module grid squeezed into a
+150 px box turns every shape into mush. Dot tiles show an 8-module data patch (clear of the
+finder patterns and timing rows), eye tiles show one finder pattern. All tiles use the same
+payload, so the module layout is identical between them and the only thing that changes is
+the shape.
 
 ## Four things to choose
 
@@ -35,6 +41,8 @@ There is no preset layer. A look is exactly what you ask for:
 | Eye (finder) shape | `eyeStyle` | 21 shapes — see below |
 | Ink colour | `fg` (+ `fg2`, `gradientAngle`, `useGrad`) | any hex |
 | Background | `bg` | any hex, or `transparent` |
+| Ink weight | `dotScale` | `null` = measured auto per shape, or 0.8–1.7 |
+| Preview zoom | `crop` | `"x,y,w"` in module units — magnified patch (tiles only) |
 
 ```bash
 curl "http://localhost:3000/api/qr?fn=Jane%20Doe&tel=%2B81-90-1234-5678&email=jane@example.com&dotStyle=dots&eyeStyle=circle&fg=%230d47a1&bg=%23ffffff&size=1024&format=png" -o card.png
@@ -172,6 +180,23 @@ Current measurement: **18/22 dot styles** and **14/21 eye styles** are `safe`;
 their silhouette no longer presents the 1:1:3:1:1 module ratio a finder needs. Phones
 often still read them, but test before printing.
 
+## Shape previews (`crop`)
+
+`crop=x,y,w` rewrites only the SVG `viewBox`, so you get a magnified patch of the same
+drawing — used by the pickers and `/gallery` so shapes can be judged at a glance:
+
+```bash
+curl "http://localhost:3000/api/qr?payload=HELLO&dotStyle=heart&crop=11,11,8&size=300&format=svg" -o dot-preview.svg
+curl "http://localhost:3000/api/qr?payload=HELLO&eyeStyle=flower&crop=2,2,11&size=300&format=svg" -o eye-preview.svg
+```
+
+Bad or out-of-range crops fall back to the whole code. It never affects downloads: the demo
+page keeps `crop` out of the download/preview requests.
+
+Near-square shapes were pulled further apart so they are distinguishable when small:
+`rounded` radius 0.20 → 0.28, `extra-rounded` 0.35 → 0.50, and `squircle` now uses a steeper
+superellipse (n = 5). `npm run verify` still measures every shape safe.
+
 ## Crisp PNG output
 
 PNGs are rasterised at the smallest size that is a whole number of modules (requested
@@ -207,7 +232,7 @@ lib/scan-profiles.json  measured decode tiers (npm run verify)
 scripts/gallery.js  contact sheets + per-style PNGs
 scripts/showcase.js samples/*.png
 scripts/verify.js   decode test: every shape + logo occlusion (writes lib/scan-profiles.json)
-public/index.html   demo page: dot/eye image pickers + colour picker, fed by /api/styles
+public/index.html   demo page: magnified dot/eye pickers, dot-size slider, colour picker
 samples/            committed example outputs
 ```
 
