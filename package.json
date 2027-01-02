@@ -10,7 +10,8 @@
     "gallery": "node scripts/gallery.js",
     "samples": "node scripts/gallery.js && node scripts/showcase.js",
     "verify": "node scripts/verify.js",
-    "e2e": "node scripts/e2e.js"
+    "e2e": "node scripts/e2e.js",
+    "seed": "node scripts/seed.js"
   },
   "engines": {
     "node": ">=18"
