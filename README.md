@@ -9,6 +9,10 @@ A live **`/gallery`** page shows every style (so you never need to screenshot an
 compare them), and `npm run verify` decodes each style to report which ones are actually
 scan-reliable.
 
+On top of the generator there is a **dynamic card** layer: save a contact as a hosted
+profile at `/c/<handle>`, sign in to edit it later, and the QR you already printed keeps
+working because it points at the address, not at the data.
+
 Output is a resolution-independent **SVG** (or rasterized **PNG**), so you can
 drop the QR onto your own templates in any image editor — no template system
 needed.
@@ -20,10 +24,14 @@ npm install
 npm start          # http://localhost:3000
 ```
 
-Open http://localhost:3000 for the demo page: type your contact details, then pick a
+Open http://localhost:3000 for the builder: type your contact details, then pick a
 **dot style** from a gallery of magnified previews, an **eye style** from another gallery,
 a **dot size**, and the **colours** (ink + background, optional gradient) from the colour
-picker. Download. http://localhost:3000/gallery shows every shape on one sheet.
+picker. Download, or press **Save as card** to get a shareable `/c/<handle>` link.
+http://localhost:3000/gallery shows every shape on one sheet.
+
+Nothing is required to try it — accounts and card storage work out of the box against a
+local JSON file (`data/db.json`, git-ignored). See [Deploying](#deploying) for Vercel + KV.
 
 Tiles are magnified patches of a real QR, not whole codes: a 25-module grid squeezed into a
 150 px box turns every shape into mush. Dot tiles show an 8-module data patch (clear of the
@@ -53,6 +61,11 @@ curl -X POST http://localhost:3000/api/qr -H 'Content-Type: application/json' \
   -d '{"vcard":{"fn":"Jane Doe","tel":"+81-90-1234-5678","note":"Open for freelance work."},
        "dotStyle":"heart","eyeStyle":"classy-rounded","fg":"#16213e","bg":"#ffffff",
        "format":"png","size":1024}' --output card.png
+```
+
+```bash
+npm run verify   # decodes every shape + logo occlusion, rewrites lib/scan-profiles.json
+npm run e2e      # 49 checks over HTTP: accounts, ownership, aliases, .vcf, QR payloads
 ```
 
 Everything is decoded back with jsQR in `npm run verify` — the same render path the API
@@ -97,6 +110,110 @@ GET /api/vcard?fn=Jane%20Doe&tel=%2B81-90-1234-5678
 ```
 
 ### `GET /api/styles` — all options, defaults and measured tiers
+
+## Dynamic cards
+
+A printed QR code is a promise you cannot take back. So a card has two identities:
+
+| Field | Role | Mutable? |
+|---|---|---|
+| `id` | what `/api/cards/:id` edits and deletes | never |
+| `slug` | the handle in `/c/<handle>`, i.e. what the QR encodes | yes, with aliases |
+
+Renaming a handle **does not move the printed code**: the old handle stays reserved as a
+permanent alias and answers `301 -> /c/<new-handle>`, and no other card can ever claim a
+handle that was used before (collisions get `-1`, `-2`, …). Edit the contact all you like —
+the QR on the fridge still resolves.
+
+### Hybrid payload
+
+The card page renders **two** codes:
+
+1. **Primary** — encodes `https://your-host/c/<handle>` (~29 modules, version 3). Tiny, so
+   every dot and eye shape scans comfortably, and the data behind it can change forever.
+   Requires the host to be up.
+2. **Offline copy** — encodes the vCard itself (in a `<details>` block, `?mode=inline`).
+   Works with no network and no account forever, but it is **frozen at print time**.
+
+Take whichever fits the medium: URL code for a badge you will reprint, inline vCard for a
+one-off print run you never want to depend on a server.
+
+### Contact saves
+
+`GET /c/<handle>.vcf` is the endpoint a phone hits. It returns the vCard with
+`Content-Type: text/vcard; charset=utf-8` and `Content-Disposition: inline` — that MIME type
+is what makes iOS show an *Add Contact* sheet instead of a screen of text — and it is the
+exact moment counted as a save (total + per-day).
+
+## Accounts
+
+No dependencies, no session table:
+
+* passwords: `crypto.scryptSync` (N=16384, r=8, p=1) with a per-user salt, compared with
+  `timingSafeEqual`; unknown emails still pay a dummy hash so timing does not leak accounts
+* session: HMAC-SHA256 signed token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` behind
+  https), 30 days, secret from `QRAD_SECRET` or a generated `data/session.key` (0600)
+* mutations are guarded by an origin check (`Sec-Fetch-Site` plus `Origin` vs `Host`), so a
+  third-party page cannot POST on a signed-in user's behalf
+* 8 failed sign-ins per 15 minutes per IP; 10-character minimum password
+* card pages send `noindex,nofollow` — a public contact page is opt-in by link, not by search
+
+## Card API
+
+```
+POST   /api/cards          { vcard: {…}, style: {…} }   -> 201 { card: { id, slug, url, … } }
+GET    /api/cards                                       -> { cards: […], total }
+GET    /api/cards/:id        (owner only)                -> { card }
+PATCH  /api/cards/:id        (owner only)                -> { card }   vcard / style / slug
+DELETE /api/cards/:id        (owner only)                -> { ok: true }
+GET    /api/me                                           -> { user } | { user: null }
+
+GET    /signup /login /logout /dashboard                  server-rendered pages
+GET    /c/:handle                                         public card page (301 after a rename)
+GET    /c/:handle.vcf                                     the vCard itself (+1 save)
+GET    /c/:handle/qr.svg?size=520[&mode=inline][&format=png]
+GET    /c/:handle/qr.png?size=1024[&mode=inline]
+```
+
+`POST`/`PATCH` validate before storing: phone and email shapes, per-field length limits, and
+a **whitelist** for style (`dotStyle`, `eyeStyle`, `ecLevel`, hex colours, numeric ranges) —
+an unknown key is dropped, not stored. `logoSize` is clamped to 0–0.3 on cards, which is the
+window `npm run verify` measured as scan-reliable, because a card is meant to be printed.
+Logos must be PNG/JPEG/WebP/GIF data URIs under 256 KB.
+
+## Deploying
+
+The same Express app runs locally and on Vercel:
+
+* `api/index.js` re-exports `server.js`; `vercel.json` rewrites everything to it
+* `app.set('trust proxy', 1)` so redirect/cookie logic sees the real protocol
+* `server.js` only calls `listen()` when run directly, so the platform owns the socket
+
+```bash
+npm install -g vercel
+vercel env add QRAD_SECRET production       # any long random string
+vercel env add KV_REST_API_URL production   # from the Vercel KV store
+vercel env add KV_REST_API_TOKEN production
+vercel --prod
+```
+
+| Variable | Meaning |
+|---|---|
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | use Vercel KV instead of the local file store |
+| `QRAD_SECRET` | session-signing secret (otherwise generated into `data/session.key`) |
+| `PORT` | listen port (local only; Vercel ignores it) |
+
+`GET /api/health` reports which storage driver is live. Without KV the file driver writes
+`data/db.json`, which is fine on a persistent disk and useless on serverless — deploy
+without KV and every cold start is a fresh empty database.
+
+Storage keys are flat (`u:<id>`, `c:<id>`, `s:<slug>`, `n:<card-id>`, `n:<card-id>:<date>`, …) and the KV
+driver talks to the REST API over `fetch`, so nothing extra is installed and scan counters use
+KV's atomic `INCR` rather than read-modify-write.
+
+`@resvg/resvg-js` is a native module: if PNG export ever fails on the platform, the SVG
+routes still work everywhere and `?format=png` on `/api/qr` is the only thing that needs a
+fallback — the health endpoint reports `png` support.
 
 ## Payload options
 
@@ -231,7 +348,14 @@ another, so the renderer snaps instead. The size you actually got is in the
 ## Project layout
 
 ```
-server.js           Express API (endpoints above)
+server.js           Express API (endpoints above) + mounts the card router
+lib/store.js        storage driver: local JSON file, or Vercel KV when env vars exist
+lib/auth.js         scrypt passwords, signed-cookie sessions, CSRF + login throttling
+lib/cards.js        card router: /api/cards, /c/:handle, .vcf, per-card QR routes
+lib/views.js        server-rendered layout for card / dashboard / auth pages
+public/app.css      styling for those server-rendered pages
+api/index.js        Vercel entry point (re-exports server.js)
+vercel.json         rewrite everything to the Node handler
 lib/qr.js           QR matrix + styled SVG renderer (shape library, gradient, logo)
 lib/vcard.js        vCard 3.0 builder (escaping, line folding)
 lib/png.js          SVG -> PNG via resvg (optional dependency)
@@ -240,7 +364,9 @@ lib/scan-profiles.json  measured decode tiers (npm run verify)
 scripts/gallery.js  contact sheets + per-style PNGs
 scripts/showcase.js samples/*.png
 scripts/verify.js   decode test: every shape + logo occlusion (writes lib/scan-profiles.json)
-public/index.html   demo page: magnified dot/eye pickers, dot-size slider, colour picker
+scripts/e2e.js      card + account suite over HTTP, boots the app on its own port (npm run e2e)
+public/index.html   builder page: magnified dot/eye pickers, dot-size slider, colour picker,
+                    save-as-card and /?card=<id> edit mode
 samples/            committed example outputs
 ```
 
