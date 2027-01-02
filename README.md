@@ -70,8 +70,8 @@ curl -X POST http://localhost:3000/api/qr -H 'Content-Type: application/json' \
 
 ```bash
 npm run verify   # decodes every shape + logo occlusion, rewrites lib/scan-profiles.json
-npm run e2e      # 157 checks over HTTP: accounts, ownership, aliases, .vcf, QR payloads,
-                 #   social profiles, crisp output, companies/roles/logos/profiles
+npm run e2e      # 199 checks over HTTP: accounts, ownership, aliases, .vcf, QR payloads,
+                 #   social profiles, crisp output, companies/roles/logos/activation links
 npm run seed     # demo company + super admin + company admin + one card each (see below)
 ```
 
@@ -208,7 +208,7 @@ belongs to the person. That is the whole design, and it is deliberate.
 
 ```
 GET    /company                      the signed-in person's company (404 without one)
-POST   /company/members              admin: create a staff profile (name, email, temp password)
+POST   /company/members              admin: create a staff profile (blank password = activation link)
 POST   /company/lock                 admin: require a company logo, or stop requiring it
 POST   /company/rotate               admin: new join code
 POST   /company/remove               admin: take someone off the staff list
@@ -241,13 +241,44 @@ GET    /account                      change your own password (requires the curr
 An admin cannot promote anyone, including itself — promotion lives one level up, so a leaked
 staff login cannot grow into a platform owner.
 
-### Profiles, not just invitations
+### Profiles and activation links
 
-There is no mail transport, so a profile is created rather than invited: the admin (or you, as
-super, for the first admin) types a name, an email and a temporary password. That person signs in
-at `/login` and changes the password at **`/account`**, which asks for the current one, requires
-10+ characters, confirms the repeat, and clears the session so every open tab has to prove it
-knows the new password. The password is never echoed back into a page.
+There is no mail transport, so a profile is created rather than emailed. The admin (or you, as
+super, for the first admin) types a name and an email and **leaves the password blank**: the app
+creates a `pending` account with no password and prints a one-time activation link on the console.
+
+```
+GET  /activate/:token                  signed out; shows the form, noindex, never cached
+POST /activate/:token                  sets the person's own password, signs them in, dies
+POST /company/invite                   re-send (kills the previous link)
+POST /company/invite-cancel            revoke
+```
+
+The rules that make a link safe to paste into a chat window:
+
+* **nothing about the link is stored client-side**: `Cache-Control: no-store`,
+  `X-Robots-Tag: noindex, nofollow, noarchive` and `Referrer-Policy: no-referrer` on both activation
+  responses, so a shared browser's cache, a proxy, and any referring site never hold a live URL
+* **128-bit token** (`crypto.randomBytes(16)`, 22 base64url chars), stored only as its
+  **SHA-256** — `db.json` never contains a live link, so a leaked store is not a list of usable
+  URLs (asserted against the real file in `npm run e2e`)
+* **single use**: the token is consumed *before* the password is written, so two browsers racing
+  on one link cannot both set a password — the loser sees "already used"
+* **7-day expiry**, and **one live link per person**: re-sending deletes the old token rather than
+  leaving two working URLs in an inbox
+* the row shows **not activated** until it is used; a pending account cannot sign in, not even
+  with an empty password, and signing up with that email says so instead of the misleading
+  "already registered, try signing in"
+* `/activate/:token` is reachable signed-out, which is the whole point, so the token is the only
+  credential; it reveals nothing beyond the profile it was made for
+* re-send and cancel authorise on the **target's** company (`canManageOrg`), not on the caller's
+  own membership — otherwise the platform owner, who belongs to no company, could not use the
+  button their own console renders
+
+The optional password field still works, for a colleague standing next to you: type a temporary
+password, they sign in at `/login` and change it at **`/account`**, which asks for the current
+one, requires 10+ characters, confirms the repeat, and clears the session so every open tab has
+to prove it knows the new password. Neither path echoes a stored password back into a page.
 
 The join code stays as the self-serve path: `/signup` has an optional **code** field, and
 `POST /join` is the same for someone who registered first. A wrong code answers `404` and **keeps
@@ -305,8 +336,13 @@ resolve `orgLogoId`, and refuse a personal logo when the company requires its ow
   membership intact — a mistyped or stolen code cannot quietly relocate someone's staff cards.
 * **Admins never touch another person's card.** Not a company admin, and not the super admin:
   `PATCH /api/cards/:id` on someone else's card is `403` for everyone but its owner.
-* **No email, so no delivery.** Whoever creates a profile hands the password over some other way.
-  Rotate the join code after anyone leaves, since the code is the other credential.
+* **No mail transport, so the link is copied by hand.** Activation links appear once, on the
+  page. There is no "we sent an email" fallback and no forgotten-password reset — a pending person
+  asks their admin to re-send, and anyone who has set a password uses `/account`. Building mail
+  would mean a provider, deliverability, and a reset flow that is guessable by email address.
+* **No revocation of an activated session.** Removing someone from the staff list drops their
+  membership, but a session cookie they already hold stays valid until it expires (30 days),
+  because sessions are stateless HMAC tokens with no server-side store.
 * **A card made before joining stays personal**, including its logo. It is stamped with `orgId`
   only when the company is attached at create time.
 * **No brand versioning.** `updateOrg` merges the record in place, so a retired logo set or an old
@@ -534,7 +570,7 @@ server.js           Express API (endpoints above) + mounts the card router
 lib/store.js        storage driver: local JSON file, or Vercel KV when env vars exist
 lib/auth.js         scrypt passwords, signed-cookie sessions, CSRF + login throttling
 lib/cards.js        card router: /api/cards, /c/:handle, .vcf, per-card QR routes
-lib/orgs.js         company router: /admin, /company, logos, profiles, applyBrand()
+lib/orgs.js         company router: /admin, /company, logos, profiles, activation, applyBrand()
 lib/social.js       12 social services: handle -> canonical profile URL, scheme allowlist
 lib/views.js        server-rendered layout for card / dashboard / auth pages
 public/app.css      styling for those server-rendered pages

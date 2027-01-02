@@ -465,6 +465,110 @@ async function run() {
   const afterDelete = await (await req('/api/cards', {}, 'b')).json();
   void afterDelete;
 
+  /* -------------------------------------------------- activation invites */
+  // a profile with no password: nobody chooses a secret for another person
+  const pendingMail = 'pending+' + Date.now() + '@inflam3.dev';
+  const inviteRes = await req('/company/members', form({ email: pendingMail, handle: 'Pending Person' }), 'b');
+  const invLoc = inviteRes.headers.get('location') || '';
+  const T1 = new URL('http://x' + invLoc).searchParams.get('token');
+  check('profile created without a password', inviteRes.status === 303 && !!T1 && /invited=1/.test(invLoc),
+    inviteRes.status + ' token ' + (T1 || 'NONE'));
+  check('token has usable entropy', T1 && T1.length >= 20 && T1.length <= 32, T1 && T1.length + ' chars');
+
+  // the link is shown on the page the redirect lands on, not on a later plain visit
+  const landing = await (await req(invLoc, {}, 'b')).text();
+  check('link shown once, ready to copy', landing.includes('/activate/' + T1) && landing.includes('id="activatelink"'),
+    landing.includes('invitelink') ? 'block there, token not' : 'no invite block');
+  check('pending state in the staff list', landing.includes('not activated'));
+  const plainVisit = await (await req('/company', {}, 'b')).text();
+  check('link is not repeated forever', !plainVisit.includes('/activate/' + T1),
+    plainVisit.includes('/activate/' + T1) ? 'token sits on every page load' : 'shown once');
+  const dbDump = fs.readFileSync(DATA_DIR + '/db.json', 'utf8');
+  check('raw token never stored', !dbDump.includes(T1), dbDump.includes(T1) ? 'LEAKED into db.json' : 'only its hash is on disk');
+
+  const pendingUser = await store.getUserByEmail(pendingMail);
+  check('pending account has no password', pendingUser.pending === true && !pendingUser.hash && !pendingUser.salt);
+  check('pending cannot sign in', (await req('/login', form({ email: pendingMail, password: 'anything-123456' }), 'g')).status === 401);
+  check('empty password cannot sign in', (await req('/login', form({ email: pendingMail, password: '' }), 'g')).status === 401);
+  check('signup on a pending email explains itself', (await req('/signup', form({ email: pendingMail, password: 'trying-signup-1234' }), 'g')).status === 409);
+  check('re-adding a pending email refused', (await req('/company/members', form({ email: pendingMail }), 'b')).status === 409);
+
+  // while still pending: re-send kills the old link, cancel kills the current one
+  const reInvite = await req('/company/invite', form({ userId: pendingUser.id }), 'b');
+  const T2 = new URL('http://x' + (reInvite.headers.get('location') || '')).searchParams.get('token');
+  check('admin can re-send a link', reInvite.status === 303 && !!T2 && T2 !== T1, reInvite.status);
+  check('old link dies on re-send', (await req('/activate/' + T1, {}, 'n')).status === 400);
+  check('new link is alive', (await req('/activate/' + T2, {}, 'n')).status === 200);
+  const cancelled = await req('/company/invite-cancel', form({ userId: pendingUser.id }), 'b');
+  check('admin can cancel a link', cancelled.status === 303, cancelled.status);
+  check('cancelled link is dead', (await req('/activate/' + T2, {}, 'n')).status === 400);
+  check('cannot send a link to an outsider', (await req('/company/invite', form({ userId: stored.id }), 'b')).status === 403);
+  check('member cannot send links', [403, 303].includes((await req('/company/invite', form({ userId: pendingUser.id }), 'e')).status));
+  const fresh = await req('/company/invite', form({ userId: pendingUser.id }), 'b');
+  const LIVE = new URL('http://x' + (fresh.headers.get('location') || '')).searchParams.get('token');
+  check('a link can be issued again after cancel', !!LIVE, LIVE || 'none');
+
+  const actPage = await req('/activate/' + LIVE, {}, 'n');
+  const actHtml = await actPage.text();
+  check('activation page works signed out', actPage.status === 200 && actHtml.includes('noindex') &&
+    actHtml.includes('Activate my account'), actPage.status);
+  // a live link is a credential: it must not sit in a cache or be handed to a referrer
+  check('activation page is not storable', /no-store/.test(actPage.headers.get('cache-control') || ''),
+    actPage.headers.get('cache-control') || 'no Cache-Control');
+  check('activation page asks crawlers to stay out', /noindex/.test(actPage.headers.get('x-robots-tag') || ''),
+    actPage.headers.get('x-robots-tag') || 'no X-Robots-Tag');
+  check('activation page sends no referrer', (actPage.headers.get('referrer-policy') || '') === 'no-referrer',
+    actPage.headers.get('referrer-policy') || 'no Referrer-Policy');
+  check('unknown token rejected', (await req('/activate/' + 'not-a-real-token-xyz', {}, 'n')).status === 400);
+  check('short password refused', (await req('/activate/' + LIVE, form({ password: 'short', repeat: 'short' }), 'n')).status === 400);
+  check('mismatch refused', (await req('/activate/' + LIVE, form({ password: 'self-chosen-pass-1', repeat: 'other-pass-12345' }), 'n')).status === 400);
+  const activated = await req('/activate/' + LIVE, form({ handle: 'Pending Person', password: 'self-chosen-pass-1', repeat: 'self-chosen-pass-1' }), 'n');
+  check('activation sets the password', activated.status === 303 && activated.headers.get('location') === '/dashboard?activated=1',
+    activated.status + ' -> ' + (activated.headers.get('location') || ''));
+  check('activation signs them in', !!(activated.headers.getSetCookie() || []).find((c) => c.startsWith('qrad_sess=')));
+  const meN = (await (await req('/api/me', {}, 'n')).json()).user;
+  check('activated person is staff here', meN.email === pendingMail && meN.orgRole === 'member' && meN.org.name === 'inflam3',
+    meN.orgRole + ' @ ' + (meN.org && meN.org.name));
+  check('no longer pending', (await store.getUser(pendingUser.id)).pending === false && !!(await store.getUser(pendingUser.id)).hash);
+  check('link is single use', (await req('/activate/' + LIVE, form({ password: 'second-time-pass-1', repeat: 'second-time-pass-1' }), 'n')).status === 400);
+  check('their own password works', (await req('/login', form({ email: pendingMail, password: 'self-chosen-pass-1' }), 'n')).status === 302);
+  check('cannot re-send once activated', (await req('/company/invite', form({ userId: pendingUser.id }), 'b')).status === 409);
+  const actCard = (await (await req('/api/cards', json('POST', { vcard: { fn: 'Activated One', tel: '+95-9-4123-456' }, style: { dotStyle: 'star' } }), 'n')).json()).card;
+  check('their card carries name + logo + own shape',
+    actCard.vcard.org === 'inflam3' && !!actCard.orgLogoId && actCard.style.dotStyle === 'star',
+    actCard.vcard.org + ' / ' + actCard.orgLogoId + ' / ' + actCard.style.dotStyle);
+
+  // the super, who belongs to no company, can still manage one
+  const superInvite = await req('/admin/orgs/' + orgId + '/members', form({ email: 'future+' + Date.now() + '@inflam3.dev', handle: 'Future Admin', orgRole: 'admin' }));
+  const STOKEN = new URL('http://x' + (superInvite.headers.get('location') || '')).searchParams.get('token');
+  check('super creates a pending admin', superInvite.status === 303 && !!STOKEN, superInvite.status);
+  const superLanding = await (await req(superInvite.headers.get('location'), {}, 'a')).text();
+  check('link lands on the owner console', superLanding.includes('/activate/' + STOKEN), superLanding.includes('invitelink') ? 'block, wrong token' : 'no block');
+  await req('/activate/' + STOKEN, form({ handle: 'Future Admin', password: 'appointed-pass-123', repeat: 'appointed-pass-123' }), 'h');
+  const meH = (await (await req('/api/me', {}, 'h')).json()).user;
+  check('the link grants the admin role', meH.orgRole === 'admin' && meH.can.manageOrg, String(meH.orgRole));
+  check('a new admin cannot appoint another', (await req('/company/members', form({ email: 'sub+' + Date.now() + '@x.dev', orgRole: 'admin' }), 'h')).status === 403);
+
+  // the person activated above is a signed-in member of inflam3: the copy on their dashboard
+  // is what an employee actually reads, so pin it to the shipped model
+  const memberJar = await req('/login', form({ email: pendingMail, password: 'self-chosen-pass-1' }), 'n');
+  check('an activated member can sign in', memberJar.status === 302, memberJar.status);
+
+  /* ------------------------------------------------- honest wording */
+  const signupHtml = await (await fetch(B + '/signup')).text();
+  check('signup does not promise a style lock', !/company style|colours and shapes/i.test(signupHtml) &&
+    /name with one of its logos/i.test(signupHtml), (signupHtml.match(/Got a code from work[^<]*/) || ['no note'])[0].slice(0, 90));
+  // 'e' left its company above, so its dashboard shows the join hint
+  const leftHtml = await (await req('/dashboard', {}, 'e')).text();
+  check('join hint promises name + logo, not a style lock',
+    !/colours and shapes|company style/i.test(leftHtml) && /print that company's name/i.test(leftHtml),
+    (leftHtml.match(/Your cards then[^<]*/) || ['no join hint — still a member?'])[0].slice(0, 80));
+  const memberHtml = await (await req('/dashboard', {}, 'n')).text();
+  check('member dashboard says shapes stay theirs',
+    !/colours and shapes|company style/i.test(memberHtml) &&
+    /sets your card name and logo/i.test(memberHtml),
+    (memberHtml.match(/sets your card name[^<]*/) || ['not shown — is the invitee still a member?'])[0]);
+
   /* -------------------------------------------------------- next= guard */
   const loginHtml = await (await fetch(B + '/login?next=' + encodeURIComponent('//evil.example'), { redirect: 'manual' })).text();
   check('open redirect blocked', !loginHtml.includes('next=%2F%2Fevil') && loginHtml.includes('action="/login"'),
