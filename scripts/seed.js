@@ -57,6 +57,7 @@ async function card(owner, org, fn, title, social, logoId) {
 async function main() {
   console.log('seeding', store.DATA_DIR);
   const superUser = await account(SUPER, 'inflam3');
+  let joinedSuper = false;
   if (superUser.role !== 'super') {
     console.log('  note:', SUPER, 'is a plain user — whoever registers first on an empty store owns the platform, or set QRAD_SUPER_EMAIL');
   }
@@ -83,6 +84,15 @@ async function main() {
   if ((await store.getUser(admin.id)).orgRole !== 'admin') {
     await store.setOrgRole(admin.id, 'admin');
     console.log('  appointed', ADMIN, '→ company admin (only a super can do this)');
+  }
+
+  // the demo owner is also a person of the company, so their card shows up in the
+  // console like anyone else's. the app itself cannot make this mistake: POST /api/cards
+  // takes orgId from the session, never from the caller.
+  if (superUser.orgId !== org.id) { await store.joinOrg(superUser.id, org.id); joinedSuper = true; }
+  if (joinedSuper || (await store.getUser(superUser.id)).orgRole !== 'member') {
+    await store.setOrgRole(superUser.id, 'member');
+    console.log('  joined', SUPER, 'to ' + org.name, 'as staff (you are also its owner)');
   }
 
   const staff = await account(STAFF, 'Amina');
