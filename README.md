@@ -210,6 +210,14 @@ company admin staff@qrad.app   / demo-card-1234   ->  /company    (brand, code, 
 join code     printed by the seed, e.g. QRAD-RZ5T  ->  enter it at /signup to land as staff
 ```
 
+Two things about the file store that will bite you otherwise:
+
+* **`npm run e2e` deletes the database it points at** — that is how it starts from a known
+  state. Run it *before* seeding, or isolate it: `QRAD_DATA_DIR=/tmp/qrad-test npm run e2e`.
+* **`data/db.json` is read once at boot.** Seeding, replacing or editing the file under a
+  running server does nothing until you restart it — a card saved by another process is not
+  visible, and the next write from the live server overwrites the file wholesale.
+
 
 Three roles, one code, and a rule about who may overwrite whose style.
 

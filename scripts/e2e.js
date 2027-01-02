@@ -14,11 +14,14 @@ const path = require('path');
 const jsQR = require('jsqr');
 const { PNG } = require('pngjs');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) { /* fresh */ }
-
 const app = require('../server');
-const store = require('../lib/store'); // newCode() is pure; no second database is opened
+const store = require('../lib/store');
+
+// store.DATA_DIR, never a literal ./data: QRAD_DATA_DIR has to actually isolate the
+// run, otherwise "run the suite against a temp directory" silently deletes the real
+// database — which is exactly how a seeded demo disappeared mid-session.
+const DATA_DIR = store.DATA_DIR;
+try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (e) { /* fresh */ }
 let B = null;
 const jars = { a: '', b: '', c: '' };
 let resvg = null;
