@@ -65,6 +65,12 @@
   textarea { min-height:130px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12.5px; }
   textarea.note { min-height:62px; font-family:inherit; font-size:13.5px; }
   .f2 { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .orgnote { display:flex; gap:8px; flex-wrap:wrap; align-items:baseline; margin:0 0 12px; padding:10px 13px;
+             border:1px solid #c3d2f5; background:#eef3ff; border-radius:11px; font-size:13px; color:#1f4e8c; }
+  .orgnote[hidden] { display:none; }
+  .orgnote b { font-size:13.5px; }
+  .orgnote b::after { content:' —'; }
+  .orgnote.locked { border-color:#f0d3a8; background:#fff8ec; color:#8a5a12; }
   .socs .soc { margin-bottom:2px; }
   .socs .field { position:relative; }
   .socs .pre { position:absolute; left:11px; top:50%; transform:translateY(-50%); pointer-events:none;
@@ -99,8 +105,15 @@
   .pickhdr b { font-size:15px; font-weight:650; letter-spacing:-.01em; }
   .pickhdr .now { color:var(--accent); font-weight:650; font-size:12.5px; }
   .pickhdr .now.bad { color:var(--warn); }
+  .pickhdr .lockbadge { font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.04em;
+                color:#8a5a12; background:#fff8ec; border:1px solid #f0d3a8; border-radius:999px; padding:2px 8px; }
+  .pickhdr .lockbadge[hidden] { display:none; }
   .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
-  .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
+  /* frozen = the company owns this picker; visible for reference, not clickable */
+  .shapes.frozen { pointer-events:none; opacity:.72; outline:1px dashed #f0d3a8; outline-offset:6px; border-radius:12px; }
+  .shapes.frozen .shape[aria-pressed='true'] { opacity:1; }
+  input:disabled, select:disabled { opacity:.72; cursor:not-allowed; }
+.shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
   .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
   .shape { position:relative; border:1.5px solid var(--line); border-radius:11px; padding:7px 7px 4px;
            background:#fff; cursor:pointer; font:inherit; color:inherit;
@@ -278,9 +291,13 @@
         </div>
       </section>
 
+      <div class="orgnote" id="orgNote" hidden>
+        <b class="orgname"></b><span class="orgwhat"></span>
+      </div>
+
       <!-- 3 ────────────────────────────────────────────────── -->
       <section class="panel">
-        <div class="pickhdr"><b>Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
+        <div class="pickhdr"><b>Dot style</b><span class="lockbadge" id="brandBadge" hidden>set by your company</span><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
         <p class="hint">Magnified patch of a real QR (8 modules across) so the shape is obvious — tap to use it.</p>
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
         <div class="pickhdr" style="margin:18px 0 6px"><span class="step ghost">·</span><b style="font-size:13px">Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
@@ -756,6 +773,38 @@ const setText = (id, val) => { const el = $(id); if (el) el.value = val == null 
 const setCheck = (id, on) => { const el = $(id); if (el) el.checked = !!on; };
 const setNum = (id, val) => { const el = $(id); if (el && val != null && Number.isFinite(Number(val))) el.value = String(val); };
 
+/**
+ * A locked company brand is applied to the controls, and the controls are then
+ * frozen. Without this the builder would let a staff member pick tiles and
+ * colours that the server quietly throws away at save time.
+ */
+let brandLock = null;
+const LOCK_IDS = ['fg', 'fg2', 'bg', 'gradientAngle', 'quietZone', 'logoSize', 'logoShape',
+  'ecLevel', 'dotScale', 'useGrad', 'transparent', 'logoBg', 'bridge', 'logoFile', 'logoRemove'];
+function applyBrandLock() {
+  const b = brandLock;
+  if (!b) return;
+  if (b.dotStyle) markTile('dotGrid', 'dot', b.dotStyle);
+  if (b.eyeStyle) markTile('eyeGrid', 'eye', b.eyeStyle);
+  ['fg', 'fg2', 'bg', 'logoShape', 'ecLevel'].forEach((k) => { if (b[k] != null && b[k] !== '') setText(k, b[k]); });
+  ['gradientAngle', 'quietZone', 'logoSize', 'bridge'].forEach((k) => { if (b[k] != null && b[k] !== '') setNum(k, b[k]); });
+  if ('logoBg' in b) setCheck('logoBg', !!b.logoBg);
+  if ('transparent' in b) { setCheck('transparent', !!b.transparent); $('canvas').classList.toggle('alpha', !!b.transparent); }
+  setCheck('useGrad', typeof b.fg2 === 'string' && /^#[0-9a-f]{6}$/i.test(b.fg2));
+  if (typeof b.logo === 'string' && b.logo.startsWith('data:image/')) {
+    logoDataUri = b.logo;
+    showLogo({ name: 'company logo', size: Math.round(b.logo.length * 0.75) }, b.logo);
+  }
+  document.body.classList.add('brandlocked');
+  ['dotGrid', 'eyeGrid'].forEach((id) => { const el = $(id); if (el) el.classList.add('frozen'); });
+  LOCK_IDS.forEach((id) => { const el = $(id); if (el) el.disabled = true; });
+  ['dotNow', 'eyeNow'].forEach((id) => { const el = $(id); if (el) el.title = 'Set by your company'; });
+  const badge = $('brandBadge');
+  if (badge) badge.hidden = false;
+  syncNow();
+  preview();
+}
+
 function markTile(gridId, kind, value) {
   sel[kind] = value;
   $(gridId).querySelectorAll('.shape').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === value)));
@@ -841,6 +890,7 @@ async function boot() {
     $('eyeCount').textContent = (styles.eyeStyles || []).length + ' shapes';
     if (!styles.dotStyles.includes(sel.dot)) sel.dot = styles.dotStyles[0];
     if ((styles.eyeStyles || []).includes(sel.eye) === false) sel.eye = (styles.eyeStyles || [])[0];
+    if (brandLock) applyBrandLock(); // tiles only exist after this feed lands
   } else {
     $('dotGrid').innerHTML = $('eyeGrid').innerHTML = '<div class="loading">shape feed unavailable</div>';
   }
@@ -886,6 +936,19 @@ async function boot() {
     $('auth').innerHTML = user
       ? '<span class="who">' + user.email.replace(/[<>&"]/g, '') + '</span> · <a href="/dashboard">My cards</a> · <a href="#" id="signout">Sign out</a>'
       : '<a href="/signup">Create a card</a> <a href="/login">Sign in</a>';
+    if (user && user.org) {
+      const orgName = user.org.name.replace(/[<>&"]/g, '');
+      const links = ' · <a href="/company">Company</a>';
+      $('auth').insertAdjacentHTML('beforeend', links);
+      const note = $('orgNote');
+      note.hidden = false;
+      note.querySelector('.orgname').textContent = orgName;
+      note.classList.toggle('locked', !!user.org.brandLock);
+      note.querySelector('.orgwhat').textContent = user.org.brandLock
+        ? 'Company style is locked, so the pickers below are set by ' + user.org.name + ' and cannot be changed here. Your name, phone, email and links stay yours.'
+        : 'Their style prefills your card, and you can change any of it.';
+      if (user.org.brandLock) { brandLock = user.org.brand || {}; applyBrandLock(); }
+    }
     const out = document.getElementById('signout');
     if (out) out.addEventListener('click', (e) => {
       e.preventDefault();
