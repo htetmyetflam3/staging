@@ -10,6 +10,7 @@ const { applyBrand } = require('../lib/orgs');
 const SUPER = process.env.QRAD_DEMO_SUPER || 'demo@qrad.app';
 const ADMIN = process.env.QRAD_DEMO_ADMIN || 'staff@qrad.app';
 const STAFF = process.env.QRAD_DEMO_STAFF || 'amina@qrad.app';
+const PENDING = process.env.QRAD_DEMO_PENDING || 'newcomer@qrad.app';
 const PASS = process.env.QRAD_DEMO_PASS || 'demo-card-1234';
 
 /* Two real 2×2 / 4×4 PNGs so the logo row and the badge preview have something to show. */
@@ -95,6 +96,20 @@ async function main() {
     console.log('  joined', SUPER, 'to ' + org.name, 'as staff (you are also its owner)');
   }
 
+  // one profile left un-activated, so the console shows the pending state and the
+  // activation link is there to actually click in the preview
+  const pending = await store.getUserByEmail(PENDING);
+  if (!pending) {
+    const { salt, hash } = { salt: null, hash: null };
+    const created = await store.createUser({ email: PENDING, handle: 'Newcomer', salt, hash, role: 'user', pending: true });
+    await store.joinOrg(created.id, org.id);
+    await store.setOrgRole(created.id, 'member');
+    const invite = await store.createInvite({ userId: created.id, orgId: org.id, email: PENDING, role: 'member', createdBy: superUser.id });
+    console.log('  pending profile', PENDING, '→ /activate/' + invite.token);
+  } else {
+    console.log('  pending profile exists:', PENDING, pending.pending ? '(not activated)' : '(activated)');
+  }
+
   const staff = await account(STAFF, 'Amina');
   if (staff.orgId !== org.id) await store.joinOrg(staff.id, org.id);
   if ((await store.getUser(staff.id)).orgRole !== 'member') await store.setOrgRole(staff.id, 'member');
@@ -108,6 +123,7 @@ async function main() {
   console.log('\n  super admin  : ' + SUPER + ' / ' + PASS + '  →  /admin       (create companies, appoint admins)');
   console.log('  company admin: ' + ADMIN + ' / ' + PASS + '  →  /company     (logos, staff, join code)');
   console.log('  staff        : ' + STAFF + ' / ' + PASS + '  →  /company     (read-only)');
+  console.log('  not yet activated: ' + PENDING + ' — open its /activate/… link (printed above) and set a password');
   console.log('  join code    : ' + org.code + '   (optional at /signup)');
   console.log('\n  restart the server after seeding — data/db.json is read once at boot.');
 }

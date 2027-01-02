@@ -157,3 +157,9 @@ label.check input { width:auto; margin:0; }
 .who-row.join form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; width:100%; }
 .who-row.join label { margin:0; }
 .who-row.join input { width:150px; }
+
+.invitelink { padding:12px 14px; border:1px solid #b7dfc2; background:#e6f4ea; border-radius:11px; margin:0 0 12px; }
+.invitelink p { margin:0 0 8px; font-size:13.5px; }
+.invitelink input { font:12px ui-monospace,SFMono-Regular,Menlo,monospace; background:#fff; }
+.invitelink .hint { margin:8px 0 0; }
+.tag.pending { background:#fff8ec; color:#8a5a12; border:1px solid #f0d3a8; }
