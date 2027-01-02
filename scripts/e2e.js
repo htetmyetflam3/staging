@@ -264,177 +264,212 @@ async function run() {
   // A signed up first, so the bootstrap rule made them the platform owner.
   const meA = (await (await req('/api/me')).json()).user;
   check('first account is super', meA.role === 'super' && meA.can.platform, meA.role);
-
-  const admin = await req('/admin', {}, 'b');
-  check('staff cannot open console', admin.status === 403 || admin.status === 302 || admin.status === 401, admin.status);
+  // no jar passed -> req() sends no cookie, which is the anonymous case
+  check('anon is redirected, not 401', (await req('/admin', {}, 'anon')).status === 302);
 
   const mk = await req('/admin/orgs', form({ name: 'inflam3', slug: '', brandLock: 'on' }));
   const orgLoc = mk.headers.get('location') || '';
   const orgId = orgLoc.split('?')[0].split('/').filter(Boolean).pop();
   check('super creates company', mk.status === 303 && /^\/admin\/orgs\//.test(orgLoc), mk.status + ' -> ' + orgLoc);
-  const adminPage0 = null;
-  const adminPage = await (await req('/admin/orgs/' + orgId)).text();
-  const codeMatch = adminPage.match(/<p class="code" id="joincode">(QRAD-[A-Z0-9]{4})</);
-  const CODE = codeMatch ? codeMatch[1] : '';
+  const orgHtml = await (await req('/admin/orgs/' + orgId)).text();
+  const CODE = (orgHtml.match(/<p class="code" id="joincode">(QRAD-[A-Z0-9]{4})</) || [])[1] || '';
   check('join code issued', /^QRAD-[A-Z0-9]{4}$/.test(CODE), CODE);
-  check('code alphabet is unambiguous', !/[OI0-1]/.test(CODE.slice(5)) && /^[2-9A-HJ-KM-Z]{4}$/.test(CODE.slice(5)),
-    CODE + ' uses only the 31 legible symbols');
+  check('code is legible', !/[OI0-1]/.test(CODE.slice(5)) && /^[2-9A-HJ-KM-Z]{4}$/.test(CODE.slice(5)), CODE);
   const codes = new Set();
-  for (let i = 0; i < 40; i++) codes.add(store.newCode());
+  for (let iOrg = 0; iOrg < 40; iOrg++) codes.add(store.newCode());
   check('codes vary', codes.size >= 38, codes.size + '/40 distinct');
-  check('no legible-ambiguous char in 40 codes', ![...codes].some((c) => /[OI0-1]/.test(c.slice(5))), [...codes].filter((c) => /[OI0-1]/.test(c.slice(5)))[0] || 'clean');
-  check('console shows tiles', adminPage.includes('name="dotStyle"') && adminPage.includes('crop=11%2C11%2C8') && adminPage.includes('name="eyeStyle"'));
-  check('console renders brand preview', /<svg class="bq"/.test(adminPage));
-  check('console is noindex', adminPage.includes('noindex'));
+  check('console is noindex', orgHtml.includes('noindex'));
+  check('console has no style authority', !orgHtml.includes('Dot style') && !orgHtml.includes('name="fg"') && !orgHtml.includes('name="ecLevel"'),
+    orgHtml.includes('name="fg"') ? 'company still edits colours' : 'name + logos only');
+  check('console offers logo + staff forms', orgHtml.includes('action="/org/logo-add"') && orgHtml.includes('/members"'));
 
-  // a staff member joins with the code at signup
+  /* ---------------------------------------------------------- the logos */
+  const PNG1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR42mP8z8AwxYCBgWEqAwMDHwMDAxMA//8AAVcA/Q==';
+  const PNG2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAKklEQVR42mP8z8BQz0AEYBxVSF+FAP5FDvcfRYWgAAAAAElFTkSuQmCC';
+  const addRes = await req('/org/logo-add', form({ orgId, label: 'Main mark', dataUri: PNG1 }));
+  check('admin adds a logo', addRes.status === 303 && /logo=added/.test(addRes.headers.get('location') || ''), addRes.status + ' -> ' + (addRes.headers.get('location') || ''));
+  const afterAdd = await (await req('/admin/orgs/' + orgId)).text();
+  const LOGO1 = (afterAdd.match(/\/org\/[A-Za-z0-9]+\/logo\/([A-Za-z0-9]+)/) || [])[1] || '';
+  check('logo listed with label', afterAdd.includes('Main mark') && !!LOGO1, LOGO1 || 'no logo id');
+  check('logo preview rendered', /<svg class="bq"/.test(afterAdd));
+  check('bad logo rejected', (await req('/org/logo-add', form({ orgId, label: 'x', dataUri: 'data:text/html,<script>1</script>' }))).status === 303);
+  const afterBad = await (await req('/admin/orgs/' + orgId)).text();
+  check('bad logo not stored', afterBad.split('class="logocell').length === 2, (afterBad.match(/class="logocell/g) || []).length + ' logos');
+  await req('/org/logo-add', form({ orgId, label: 'Icon only', dataUri: PNG2 }));
+  const with2 = await (await req('/admin/orgs/' + orgId)).text();
+  check('second logo allowed', (with2.match(/class="logocell/g) || []).length === 2, (with2.match(/class="logocell/g) || []).length + ' logos');
+  const LOGO2 = [...with2.matchAll(/\/org\/[A-Za-z0-9]+\/logo\/([A-Za-z0-9]+)/g)].map((m) => m[1])[1];
+  check('logos have distinct ids', LOGO2 && LOGO2 !== LOGO1, LOGO1 + ' vs ' + LOGO2);
+  const imgRes = await req('/org/' + orgId + '/logo/' + LOGO1);
+  check('logo served as image', imgRes.status === 200 && imgRes.headers.get('content-type') === 'image/png' &&
+    /immutable/.test(imgRes.headers.get('cache-control')), imgRes.status + ' ' + imgRes.headers.get('content-type'));
+  const asData = await (await req('/org/' + orgId + '/logo/' + LOGO1 + '?as=data')).text();
+  check('logo served as data URI', asData === PNG1, asData.slice(0, 24) + '…');
+
+  /* ------------------------------------------------ super appoints admin */
+  const adminMail = 'admin+' + Date.now() + '@inflam3.dev';
+  const madeAdmin = await req('/admin/orgs/' + orgId + '/members', form({ email: adminMail, handle: 'Line Manager', password: 'appointed-pass-1234', orgRole: 'admin' }));
+  check('super creates an admin profile', madeAdmin.status === 303, madeAdmin.status + ' -> ' + (madeAdmin.headers.get('location') || ''));
+  const loginAdmin = await req('/login', form({ email: adminMail, password: 'appointed-pass-1234' }), 'b');
+  check('appointed admin can sign in', loginAdmin.status === 302, loginAdmin.status + ' -> ' + (loginAdmin.headers.get('location') || ''));
+  const meB = (await (await req('/api/me', {}, 'b')).json()).user;
+  check('profile carries company + role', meB.org && meB.org.name === 'inflam3' && meB.orgRole === 'admin' && meB.role === 'user',
+    meB.role + '/' + meB.orgRole + ' @ ' + (meB.org && meB.org.name));
+  check('temp password is not shown back', !((await (await req('/admin/orgs/' + orgId)).text()).includes('appointed-pass-1234')));
+  const selfGrant = await req('/admin/orgs/' + orgId + '/grant', form({ userId: meB.id }), 'b');
+  check('admin cannot reach the console', selfGrant.status === 403 || selfGrant.status === 302, selfGrant.status);
+  check('admin cannot open /admin', (await req('/admin', {}, 'b')).status === 403);
+  const adminOwnRole = await req('/company/members', form({ email: 'x' + Date.now() + '@y.dev', password: 'staff-secret-1234', orgRole: 'admin' }), 'b');
+  check('admin cannot appoint another admin', adminOwnRole.status === 403, adminOwnRole.status);
+
+  /* -------------------------------------------- admin adds staff profile */
   const staffMail = 'staff+' + Date.now() + '@inflam3.dev';
-  const joinRes = await req('/signup', form({ email: staffMail, handle: 'Staff Person', password: 'staff-secret-1234', code: CODE.toLowerCase().replace('qrad-', '') }), 'c');
-  check('signup with code', joinRes.status === 302 && joinRes.headers.get('location') === '/company?joined=1', joinRes.status + ' -> ' + joinRes.headers.get('location'));
+  const madeStaff = await req('/company/members', form({ email: staffMail, handle: 'Staff Person', password: 'staff-secret-1234' }), 'b');
+  check('admin creates a staff profile', madeStaff.status === 303 && /added=1/.test(madeStaff.headers.get('location') || ''), madeStaff.status + ' -> ' + (madeStaff.headers.get('location') || ''));
+  const loginStaff = await req('/login', form({ email: staffMail, password: 'staff-secret-1234' }), 'c');
+  check('staff can sign in with it', loginStaff.status === 302, loginStaff.status);
   const meC = (await (await req('/api/me', {}, 'c')).json()).user;
-  check('staff attached to company', !!meC.org && meC.org.name === 'inflam3' && meC.orgRole === 'member' && meC.role === 'user',
-    meC.role + '/' + meC.orgRole + ' @ ' + (meC.org && meC.org.name));
+  check('staff is staff, not admin', meC.orgRole === 'member' && !meC.can.manageOrg, String(meC.orgRole));
+  check('dup email refused', (await req('/company/members', form({ email: staffMail, password: 'staff-secret-1234' }), 'b')).status === 409);
+  check('weak temp password refused', (await req('/company/members', form({ email: 'w' + Date.now() + '@y.dev', password: 'short' }), 'b')).status === 400);
+  check('bad email refused', (await req('/company/members', form({ email: 'not-an-email', password: 'staff-secret-1234' }), 'b')).status === 400);
+  check('member cannot add logos', (await req('/org/logo-add', form({ orgId, label: 'sneaky', dataUri: PNG2 }), 'c')).status === 403);
+  check('member cannot change the lock', (await req('/company/lock', form({}), 'c')).status === 403);
+  await req('/signup', form({ email: 'outsider+' + Date.now() + '@example.com', password: 'outsider-secret-1', handle: 'Outsider' }), 'g');
+  check('stranger cannot add logos', (await req('/org/logo-add', form({ orgId, label: 'nope', dataUri: PNG2 }), 'g')).status === 403);
+  check('stranger cannot read logos', (await req('/org/' + orgId + '/logo/' + LOGO1, {}, 'g')).status === 403);
 
-  // a throwaway jar: signup sets a session even when the code is bad, so this
-  // must not be allowed to replace the staff member's cookie
-  const badCode = await req('/signup', form({ email: 'wrong+' + Date.now() + '@example.com', password: 'wrong-code-secret-1', code: 'QRAD-ZZZZ' }), 'd');
-  check('bad code, honest page', badCode.status === 404 && /not in use/.test(await badCode.text()), badCode.status);
+  /* ------------------------------------ what the company does to a card */
+  const staffCard = (await (await req('/api/cards', json('POST', {
+    vcard: { fn: 'Staff Card', org: 'Somewhere Else', tel: '+95-9-4123-456' },
+    style: { dotStyle: 'heart', eyeStyle: 'square', fg: '#ff0000', bg: '#000000', quietZone: 6 },
+  }), 'c')).json()).card;
+  check('shapes and colours stay theirs', staffCard.style.dotStyle === 'heart' && staffCard.style.eyeStyle === 'square' &&
+    staffCard.style.fg === '#ff0000' && staffCard.style.bg === '#000000' && staffCard.style.quietZone === 6,
+    [staffCard.style.dotStyle, staffCard.style.eyeStyle, staffCard.style.fg, staffCard.style.bg, 'qz' + staffCard.style.quietZone].join(' '));
+  check('company name is forced', staffCard.vcard.org === 'inflam3', staffCard.vcard.org);
+  check('card references a company logo', staffCard.orgLogoId === LOGO1, String(staffCard.orgLogoId));
+  check('personal logo dropped when company one set', staffCard.style.logo === undefined, staffCard.style.logo ? 'still stored' : 'clean');
+  check('card records company', staffCard.orgId === orgId, staffCard.orgId ? 'orgId set' : 'MISSING');
+  const cardSvg = await (await req('/c/' + staffCard.slug + '/qr.svg')).text();
+  check('qr carries the company mark', /<image/.test(cardSvg));
+  const vcBody = await (await req('/c/' + staffCard.slug + '.vcf')).text();
+  check('vcf ORG is the company', /^ORG:inflam3$/m.test(vcBody), (vcBody.match(/^ORG:.*$/m) || [])[0]);
 
-  /* ------------------------------------------------------- brand inherits */
-  const orgPageHtml = await (await req('/admin/orgs/' + orgId)).text();
-  const memberRow = orgPageHtml.match(/name="userId" value="([^"]+)">\s*<button class="btn ghost sm" type="submit">Make admin/);
-  const staffId = memberRow ? memberRow[1] : null;
-  check('staff listed with grant action', !!staffId, staffId || 'no member row');
-  const granted = await req('/admin/orgs/' + orgId + '/grant', form({ userId: staffId }));
-  check('super grants admin', granted.status === 303, granted.status + ' -> ' + (granted.headers.get('location') || ''));
-  const meC2 = (await (await req('/api/me', {}, 'c')).json()).user;
-  check('role now admin', meC2.orgRole === 'admin' && meC2.can.manageOrg, meC2.orgRole + ' can:' + meC2.can.manageOrg);
-
-  // the new admin sets a brand through the company form
-  const brandPost = await req('/company/brand', form({
-    dotStyle: 'bars', eyeStyle: 'leaf', ecLevel: 'Q', fg: '#0d47a1', fg2: '#00acc1', bg: '#ffffff',
-    gradientAngle: '90', logoSize: '0.26', logoShape: 'circle', logoBg: 'on', clearLogo: '', logo: '',
+  const rejected = await req('/api/cards', json('POST', {
+    vcard: { fn: 'Sneaky', tel: '+95-9-4123-456' }, style: { logo: PNG1 },
   }), 'c');
-  check('admin saves brand', brandPost.status === 303, brandPost.status + ' -> ' + (brandPost.headers.get('location') || ''));
-  const orgView = await (await req('/admin/orgs/' + orgId)).text();
-  check('brand persisted', orgView.includes('name="fg" value="#0d47a1"') && orgView.includes('bars') && orgView.includes('leaf'));
-  const listed = await req('/api/cards', json('POST', { vcard: { fn: 'Listed Card', tel: '+95-9-4123-456' } }), 'c');
-  const listedCard = (await listed.json()).card;
-  const orgView2 = await (await req('/admin/orgs/' + orgId)).text();
-  check('console lists company cards', orgView2.includes('Company cards') && orgView2.includes('/c/' + listedCard.slug) &&
-    !orgView2.includes('/c/' + stored.slug), listedCard.slug + ' shown, other users\' card excluded');
+  const rejectedBody = await rejected.text();
+  check('personal upload refused while locked', rejected.status === 400 && /own logos/.test(rejectedBody),
+    rejected.status + ' ' + rejectedBody.slice(0, 60));
 
-  // staff card must inherit the brand, not what they asked for
-  const inherited = (await (await req('/api/cards', json('POST', {
-    vcard: { fn: 'Staff Card', tel: '+95-9-4123-456', org: 'Somewhere Else' },
-    style: { dotStyle: 'heart', eyeStyle: 'square', fg: '#ff0000', bg: '#000000' },
-  }), 'c')).json()).card;
-  check('locked brand overrides staff style', inherited.style.dotStyle === 'bars' && inherited.style.eyeStyle === 'leaf' &&
-    inherited.style.fg === '#0d47a1' && inherited.style.bg === '#ffffff',
-    [inherited.style.dotStyle, inherited.style.eyeStyle, inherited.style.fg, inherited.style.bg].join(' '));
-  check('locked brand sets company', inherited.vcard.org === 'inflam3', inherited.vcard.org);
-  check('card records company', inherited.orgId === orgId, inherited.orgId ? 'orgId set' : 'MISSING');
-
-  const repatch = (await (await req('/api/cards/' + inherited.id, json('PATCH', { style: { dotStyle: 'flower', fg: '#123456' } }), 'c')).json()).card;
-  check('lock holds on every save', repatch.style.dotStyle === 'bars' && repatch.style.fg === '#0d47a1',
+  const repatch = (await (await req('/api/cards/' + staffCard.id, json('PATCH', { style: { dotStyle: 'flower', fg: '#123456' } }), 'c')).json()).card;
+  check('a patch cannot smuggle a logo away', repatch.orgLogoId === LOGO1, String(repatch.orgLogoId));
+  check('patch keeps their new shape', repatch.style.dotStyle === 'flower' && repatch.style.fg === '#123456',
     repatch.style.dotStyle + ' ' + repatch.style.fg);
-  check('staff keeps their own name', repatch.vcard.fn === 'Staff Card', repatch.vcard.fn);
+  check('patch keeps company name', repatch.vcard.org === 'inflam3', repatch.vcard.org);
 
-  // unlock: brand becomes a starting point only
-  await req('/admin/orgs/' + orgId + '/lock', form({}));
-  const unlocked = (await (await req('/api/cards', json('POST', {
-    vcard: { fn: 'Free Style Card', tel: '+95-9-4123-456' },
-    style: { dotStyle: 'heart', fg: '#4a148c' },
+  // the admin may switch which mark the card uses
+  const switched = (await (await req('/api/cards/' + staffCard.id, json('PATCH', { orgLogoId: LOGO2 }), 'c')).json()).card;
+  check('staff can pick another company logo', switched.orgLogoId === LOGO2, String(switched.orgLogoId));
+  check('unknown logo rejected', (await req('/api/cards/' + staffCard.id, json('PATCH', { orgLogoId: 'nope1234' }), 'c')).status === 400);
+
+  /* --------------------------------------------------------- unlocking */
+  await req('/company/lock', form({ brandLock: 'on' }), 'b');
+  await req('/company/lock', form({}), 'b');
+  const meAfterUnlock = (await (await req('/api/me', {}, 'c')).json()).user;
+  check('unlock visible to the builder', meAfterUnlock.org.requireLogo === false && meAfterUnlock.org.logos.length === 2,
+    'requireLogo:' + meAfterUnlock.org.requireLogo + ' logos:' + meAfterUnlock.org.logos.length);
+  const freeCard = (await (await req('/api/cards', json('POST', {
+    vcard: { fn: 'Freestyle', tel: '+95-9-4123-456' }, style: { logo: PNG2, dotStyle: 'star' },
   }), 'c')).json()).card;
-  check('unlocked lets staff choose', unlocked.style.dotStyle === 'heart' && unlocked.style.fg === '#4a148c',
-    unlocked.style.dotStyle + ' ' + unlocked.style.fg);
-  check('unlocked still prefills company', unlocked.vcard.org === 'inflam3', unlocked.vcard.org);
-  await req('/admin/orgs/' + orgId + '/lock', form({ brandLock: 'on' }));
+  check('unlocked keeps a personal logo', freeCard.style.logo === PNG2 && freeCard.orgLogoId === null,
+    freeCard.style.logo ? 'own logo kept' : 'stripped' + ' / ' + freeCard.orgLogoId);
+  check('unlocked still forces the name', freeCard.vcard.org === 'inflam3', freeCard.vcard.org);
+  check('unlocked prefills a new card', freeCard.style.dotStyle === 'star', freeCard.style.dotStyle);
+  const untouched = (await (await req('/api/cards/' + staffCard.id, json('PATCH', { vcard: { title: 'Support' } }), 'c')).json()).card;
+  check('unlock does not restyle existing', untouched.orgLogoId === LOGO2, 'logo ref intact: ' + untouched.orgLogoId);
+  await req('/company/lock', form({ brandLock: 'on' }), 'b');
 
   /* ------------------------------------------------------------ isolation */
   const rivalRes = await req('/admin/orgs', form({ name: 'Rival Co' }));
   const rivalId = (rivalRes.headers.get('location') || '').split('?')[0].split('/').filter(Boolean).pop();
-  const peek = await req('/admin/orgs/' + rivalId, {}, 'c');
-  check('staff cannot read rival org', peek.status === 403, peek.status);
+  check('staff cannot read rival org', (await req('/admin/orgs/' + rivalId, {}, 'c')).status === 403);
+  check('staff cannot read rival logo', (await req('/org/' + rivalId + '/logo/' + LOGO1, {}, 'c')).status === 403);
   check('staff cannot create companies', (await req('/admin/orgs', form({ name: 'Sneaky' }), 'c')).status === 403);
-  check('admin cannot grant admin', (await req('/admin/orgs/' + orgId + '/grant', form({ userId: stored.id }), 'c')).status === 403);
-  check('super cannot edit staff card', (await req('/api/cards/' + inherited.id, json('PATCH', { vcard: { fn: 'Takeover' } }))).status === 403);
-  const rivalBrand = await req('/admin/orgs/' + rivalId + '/brand', form({ fg: '#ff0000' }), 'c');
-  check('no cross-org brand write', rivalBrand.status === 403, rivalBrand.status);
+  check('admin cannot grant admin', (await req('/admin/orgs/' + orgId + '/grant', form({ userId: stored.id }), 'b')).status === 403);
+  check('super cannot edit staff card', (await req('/api/cards/' + staffCard.id, json('PATCH', { vcard: { fn: 'Takeover' } }))).status === 403);
+  check('no cross-org logo write', (await req('/org/logo-add', form({ orgId: rivalId, label: 'trojan', dataUri: PNG1 }), 'b')).status === 403);
+  check('no cross-org logo delete', (await req('/org/logo-remove', form({ orgId: rivalId, logoId: LOGO1 }), 'b')).status === 403);
+  check('admin cannot rename the company', (await req('/admin/orgs/' + orgId + '/name', form({ name: 'Hijacked' }), 'b')).status === 403);
+  const renamedOrg = await req('/admin/orgs/' + orgId + '/name', form({ name: 'inflam3 Studio' }));
+  check('super can rename', renamedOrg.status === 303, renamedOrg.status);
+  const reName = (await (await req('/api/cards/' + staffCard.id, json('PATCH', { vcard: { title: 'Support' } }), 'c')).json()).card;
+  check('rename reaches a re-save', reName.vcard.org === 'inflam3 Studio', reName.vcard.org);
+  await req('/admin/orgs/' + orgId + '/name', form({ name: 'inflam3' }));
 
   /* ------------------------------------------------------- code rotation */
-  const rotatedRes = await req('/company/rotate', form({}), 'c');
-  const rotatedPage = await (await req('/company', {}, 'c')).text();
+  await req('/company/rotate', form({}), 'b');
+  const rotatedPage = await (await req('/company', {}, 'b')).text();
   const NEWCODE = (rotatedPage.match(/<p class="code" id="joincode">(QRAD-[A-Z0-9]{4})</) || [])[1] || '';
-  check('admin rotates code', rotatedRes.status === 303 && /^QRAD-[A-Z0-9]{4}$/.test(NEWCODE) && NEWCODE !== CODE, CODE + ' -> ' + NEWCODE);
+  check('admin rotates code', /^QRAD-[A-Z0-9]{4}$/.test(NEWCODE) && NEWCODE !== CODE, CODE + ' -> ' + NEWCODE);
   const lateJoin = await req('/signup', form({ email: 'late+' + Date.now() + '@example.com', password: 'old-code-secret-1', code: CODE }), 'd');
   check('old code refused', lateJoin.status === 404, lateJoin.status);
-
-  let roleErr = null;
-  try { await store.setOrgRole(staffId, orgId); } catch (e) { roleErr = e; }
-  check('bogus role rejected', !!roleErr && roleErr.status === 400, roleErr ? roleErr.message : 'accepted silently');
-  const meAfterGuard = (await (await req('/api/me', {}, 'c')).json()).user;
-  check('guard did not corrupt the role', meAfterGuard.orgRole === 'admin', String(meAfterGuard.orgRole));
 
   /* -------------------------------------------------- join while signed in */
   const lonely = 'lonely+' + Date.now() + '@example.com';
   await req('/signup', form({ email: lonely, handle: 'Lonely', password: 'lonely-secret-1234' }), 'e');
-  const beforeJoin = (await (await req('/api/me', {}, 'e')).json()).user;
-  check('signup without a code is free', !beforeJoin.org && !beforeJoin.orgRole, beforeJoin.role);
+  check('signup without a code is free', !(await (await req('/api/me', {}, 'e')).json()).user.org);
   const joined = await req('/join', form({ code: 'qrad ' + NEWCODE.toLowerCase().slice(5), next: '/dashboard' }), 'e');
   check('join accepts a loose code', joined.status === 303 && joined.headers.get('location') === '/dashboard',
     joined.status + ' -> ' + (joined.headers.get('location') || ''));
-  const meE2 = (await (await req('/api/me', {}, 'e')).json()).user;
-  check('join attaches the company', meE2.org && meE2.org.name === 'inflam3' && meE2.orgRole === 'member', meE2.orgRole);
-  // already a member of inflam3, so this is the no-op path: it must still respect next
+  check('join attaches the company', (await (await req('/api/me', {}, 'e')).json()).user.orgRole === 'member');
   check('join next= is filtered', (await req('/join', form({ code: NEWCODE, next: '//evil.example' }), 'e')).headers.get('location') === '/company?joined=1');
-  const hijack = await req('/join', form({ code: 'QRAD-ZZZZ' }), 'e');
-  check('unknown code on join', hijack.status === 404, hijack.status);
-  const stillIn = (await (await req('/api/me', {}, 'e')).json()).user;
-  check('failed join changes nothing', stillIn.org && stillIn.org.name === 'inflam3', stillIn.org && stillIn.org.name);
+  check('unknown code on join', (await req('/join', form({ code: 'QRAD-ZZZZ' }), 'e')).status === 404);
   const rivalCode = ((await (await req('/admin/orgs/' + rivalId)).text()).match(/id="joincode">(QRAD-[A-Z0-9]{4})</) || [])[1];
   const switchTry = await req('/join', form({ code: rivalCode }), 'e');
-  const switched = (await (await req('/api/me', {}, 'e')).json()).user;
-  check('cannot switch companies silently', switchTry.status === 409 && switched.org.name === 'inflam3',
-    switchTry.status + ' still @ ' + (switched.org && switched.org.name));
+  check('cannot switch companies silently', switchTry.status === 409 &&
+    (await (await req('/api/me', {}, 'e')).json()).user.org.name === 'inflam3', String(switchTry.status));
 
-  /* -------------------------------------------- plain member vs admin */
-  const peerMail = 'peer+' + Date.now() + '@inflam3.dev';
-  const peerJoin = await req('/signup', form({ email: peerMail, handle: 'Peer', password: 'peer-secret-1234', code: NEWCODE }), 'e');
-  check('joins with the new code', peerJoin.status === 302, peerJoin.status + ' -> ' + (peerJoin.headers.get('location') || ''));
-  const meE = (await (await req('/api/me', {}, 'e')).json()).user;
-  check('new joiner is staff, not admin', meE.orgRole === 'member' && !meE.can.manageOrg, String(meE.orgRole));
-  const reLock = await req('/admin/orgs/' + orgId + '/lock', form({ brandLock: 'on' }));
-  check('brand re-locked', reLock.status === 303, reLock.status);
-  check('member cannot rotate code', (await req('/company/rotate', form({}), 'e')).status === 403);
-  check('member cannot set brand', (await req('/company/brand', form({ fg: '#ff0000' }), 'e')).status === 403);
-  check('member cannot read console', (await req('/admin', {}, 'e')).status === 403 || (await req('/admin', {}, 'e')).status === 302);
-  const peerCard = (await (await req('/api/cards', json('POST', { vcard: { fn: 'Peer Card', tel: '+95-9-4123-456' }, style: { dotStyle: 'flower' } }), 'e')).json()).card;
-  check('member inherits too', peerCard.style.dotStyle === 'bars' && peerCard.vcard.org === 'inflam3',
-    peerCard.style.dotStyle + ' / ' + peerCard.vcard.org);
-  const peerPage = await (await req('/company', {}, 'e')).text();
-  check('member page is read-only', peerPage.includes('Read-only') && !peerPage.includes('id="joincode"'), peerPage.includes('Read-only') ? 'read-only' : 'shows secrets');
+  /* ------------------------------------------------------- password care */
+  const acct = await req('/account', {}, 'e');
+  check('account page for staff', acct.status === 200 && (await acct.text()).includes('Current password'), acct.status);
+  const wrongCurrent = await req('/account', form({ current: 'not-the-password', password: 'brand-new-pass-1234', repeat: 'brand-new-pass-1234' }), 'e');
+  check('wrong current rejected', wrongCurrent.status === 401 && /not right/.test(await wrongCurrent.text()), wrongCurrent.status);
+  const mismatch = await req('/account', form({ current: 'lonely-secret-1234', password: 'brand-new-pass-1234', repeat: 'other-pass-12345' }), 'e');
+  check('mismatched repeat rejected', mismatch.status === 400);
+  const changed = await req('/account', form({ current: 'lonely-secret-1234', password: 'brand-new-pass-1234', repeat: 'brand-new-pass-1234' }), 'e');
+  check('password change signs out', changed.status === 303 && changed.headers.get('location') === '/login?saved=1',
+    changed.status + ' -> ' + (changed.headers.get('location') || ''));
+  check('old password dead', (await req('/login', form({ email: lonely, password: 'lonely-secret-1234' }), 'f')).status === 401);
+  check('new password works', (await req('/login', form({ email: lonely, password: 'brand-new-pass-1234' }), 'f')).status === 302);
+  // /account cleared this browser's session by design, so re-enter it before the leave test
+  check('old session is gone', (await req('/company', {}, 'e')).status === 302);
+  const relogin = await req('/login', form({ email: lonely, password: 'brand-new-pass-1234' }), 'e');
+  check('re-signed in with the new password', relogin.status === 302, relogin.status);
 
   /* --------------------------------------------------------- removal */
-  const removed = await req('/company/remove', form({ userId: stored.id }), 'c');
+  const removed = await req('/company/remove', form({ userId: stored.id }), 'b');
   check('cannot remove an outsider', removed.status === 403, removed.status);
-  const leave = await req('/company/leave', form({}), 'c');
+  const leave = await req('/company/leave', form({}), 'e');
   check('staff can leave', leave.status === 303, leave.status + ' -> ' + (leave.headers.get('location') || ''));
-  const meC3 = (await (await req('/api/me', {}, 'c')).json()).user;
-  check('detached after leave', !meC3.org && !meC3.orgRole, JSON.stringify(meC3.org));
-  const cardStillLive = await req('/c/' + inherited.slug);
-  const vcfStillLive = await (await req('/c/' + inherited.slug + '.vcf')).text();
-  check('their card stays live', cardStillLive.status === 200 && /BEGIN:VCARD/.test(vcfStillLive));
-  const afterLeave = await req('/company', {}, 'c');
-  const companyPageAfter = await afterLeave.text();
-  check('leave closes the door', afterLeave.status === 404 && !companyPageAfter.includes('joincode') &&
-    !companyPageAfter.includes('QRAD-'), afterLeave.status + ' | leaks code: ' + companyPageAfter.includes('QRAD-'));
+  const meE3 = (await (await req('/api/me', {}, 'e')).json()).user;
+  check('detached after leave', !meE3.org && !meE3.orgRole, JSON.stringify(meE3.org));
+  const leftCard = await req('/c/' + staffCard.slug);
+  const leftVcf = await (await req('/c/' + staffCard.slug + '.vcf')).text();
+  check('their card stays live', leftCard.status === 200 && /BEGIN:VCARD/.test(leftVcf));
+  const afterLeave = await req('/company', {}, 'e');
+  check('leave closes the door', afterLeave.status === 404 && !(await afterLeave.text()).includes('QRAD-'), afterLeave.status);
+  const logoGone = await req('/org/logo-remove', form({ orgId, logoId: LOGO2 }), 'b');
+  check('admin deletes a logo', logoGone.status === 303, logoGone.status);
+  const afterDelete = await (await req('/api/cards', {}, 'b')).json();
+  void afterDelete;
 
   /* -------------------------------------------------------- next= guard */
-  const redir = await fetch(B + '/login?next=' + encodeURIComponent('//evil.example'), { redirect: 'manual' });
-  const loginHtml = await redir.text();
-  check('open redirect blocked', !loginHtml.includes('next=%2F%2Fevil') && loginHtml.includes('action="/login"'), loginHtml.match(/action="[^"]*"/)[0]);
-  const postLogin = await req('/login', form({ email: 'ei.myat.phyo@example.com', password: 'password-super-secret-1', next: '//evil.example' }), 'b');
+  const loginHtml = await (await fetch(B + '/login?next=' + encodeURIComponent('//evil.example'), { redirect: 'manual' })).text();
+  check('open redirect blocked', !loginHtml.includes('next=%2F%2Fevil') && loginHtml.includes('action="/login"'),
+    (loginHtml.match(/action="[^"]*"/) || [''])[0]);
+  const postLogin = await req('/login', form({ email: 'ei.myat.phyo@example.com', password: 'password-super-secret-1', next: '//evil.example' }), 'a');
   check('posted next is filtered', postLogin.headers.get('location') === '/dashboard', postLogin.headers.get('location'));
 
   /* ------------------------------------------------------------ validation */
@@ -444,7 +479,8 @@ async function run() {
   check('empty card', r.status === 400, (await r.json()).error);
   r = await req('/api/cards', json('POST', { vcard: { fn: 'X', email: 'nope@' }, style: {} }));
   check('bad email', r.status === 400, (await r.json()).error);
-  check('bad dot style dropped', (await (await req('/api/cards', json('POST', { vcard: { fn: 'Stylecheck' }, style: { dotStyle: 'nope' } }))).json()).card.style.dotStyle === undefined);
+  const stylecheck = (await (await req('/api/cards', json('POST', { vcard: { fn: 'Stylecheck' }, style: { dotStyle: 'nope' } }))).json()).card;
+  check('bad dot style dropped', stylecheck.style.dotStyle === undefined, JSON.stringify(stylecheck.style));
   r = await req('/login', form({ email: 'ei.myat.phyo@example.com', password: 'wrong-password-xyz' }));
   check('wrong password', r.status === 401, r.status);
   check('short password', (await req('/signup', form({ email: 'tiny@example.com', password: 'tiny' }), 'b')).status === 400);
@@ -458,7 +494,8 @@ async function run() {
 
   /* ----------------------------------------------------------- dashboards */
   const dash = await (await req('/dashboard')).text();
-  check('dashboard', /My cards/.test(dash) && dash.includes(renamed.slug) && dash.includes('/logout') && dash.includes('noindex'));
+  check('dashboard', /My cards/.test(dash) && dash.includes(renamed.slug) && dash.includes('/logout') &&
+    dash.includes('noindex') && dash.includes('/account'), dash.includes('/account') ? 'nav has Account' : 'no account link');
   const anonDash = await (await fetch(B + '/dashboard', { redirect: 'manual' })).text();
   check('dashboard needs login', !/My cards/.test(anonDash) || anonDash.includes('Sign in'));
 

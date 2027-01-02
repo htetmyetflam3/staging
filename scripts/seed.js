@@ -1,21 +1,22 @@
-/* Seed a demo you can click through: a company, its brand, a super admin, a company
-   admin, and one card each.  Usage: node scripts/seed.js
-   Idempotent — re-running only fills in what is missing, and never rotates the code. */
+/* Seed a demo you can click through: a company, two logos, a super admin, a company admin,
+   a staff member and their cards.   Usage: node scripts/seed.js
+   Idempotent — re-running only fills in what is missing, and never rotates the code.
+
+   Run it BEFORE `npm start`, not during: the file store reads data/db.json once at boot. */
 const store = require('../lib/store');
 const auth = require('../lib/auth');
-const { applyBrand, brandFrom } = require('../lib/orgs');
+const { applyBrand } = require('../lib/orgs');
 
 const SUPER = process.env.QRAD_DEMO_SUPER || 'demo@qrad.app';
-const STAFF = process.env.QRAD_DEMO_STAFF || 'staff@qrad.app';
+const ADMIN = process.env.QRAD_DEMO_ADMIN || 'staff@qrad.app';
+const STAFF = process.env.QRAD_DEMO_STAFF || 'amina@qrad.app';
 const PASS = process.env.QRAD_DEMO_PASS || 'demo-card-1234';
 
-// brandFrom() is the same whitelist the HTTP routes use, so a typo here is dropped
-// instead of storing a brand the renderer would have to guess about.
-const BRAND = brandFrom({
-  dotStyle: 'bars', eyeStyle: 'leaf', ecLevel: 'Q',
-  fg: '#0d47a1', fg2: '#00acc1', bg: '#ffffff', gradientAngle: 90,
-  logoSize: 0.26, logoShape: 'circle', logoBg: true, quietZone: 3,
-});
+/* Two real 2×2 / 4×4 PNGs so the logo row and the badge preview have something to show. */
+const LOGOS = [
+  ['Main mark', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR42mP8z8AwxYCBgWEqAwMDHwMDAxMA//8AAVcA/Q=='],
+  ['Icon only', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAKklEQVR42mP8z8BQz0AEYBxVSF+FAP5FDvcfRYWgAAAAAElFTkSuQmCC'],
+];
 
 async function account(email, handle) {
   const existing = await store.getUserByEmail(email);
@@ -34,7 +35,7 @@ async function findOrg(slug) {
   return null;
 }
 
-async function card(owner, org, fn, title, social) {
+async function card(owner, org, fn, title, social, logoId) {
   const mine = await store.listCards(owner.id);
   if (mine.some((c) => c.vcard && c.vcard.fn === fn)) return console.log('  card exists:', fn);
   const vcard = {
@@ -42,42 +43,63 @@ async function card(owner, org, fn, title, social) {
     email: fn.split(' ')[0].toLowerCase() + '@qrad.app', url: 'https://qrad.app',
     note: 'Demo card seeded by scripts/seed.js', social,
   };
-  // same path the HTTP API uses, so the seeded card is what a staff member would get
-  const applied = applyBrand(org, vcard, { ...org.brand }, { creating: true });
+  // each person picks their own look; the company only supplies name + mark
+  const style = { dotStyle: title === 'Founder' ? 'dots' : 'heart', eyeStyle: 'classy-rounded', fg: '#16213e', bg: '#ffffff' };
+  const applied = applyBrand(org, vcard, style, { creating: true, orgLogoId: logoId || null });
   const made = await store.createCard({
-    ownerId: owner.id, orgId: org.id,
+    ownerId: owner.id, orgId: org.id, orgLogoId: applied.orgLogoId,
     slug: store.slugify(fn), vcard: applied.vcard, style: applied.style,
   });
-  console.log('  card →', '/c/' + made.slug, '(' + fn + ', style ' + made.style.dotStyle + '/' + made.style.eyeStyle + ')');
+  console.log('  card →', '/c/' + made.slug, '(' + fn + ' · ' + made.style.dotStyle + '/' + made.style.eyeStyle +
+    ' · logo ' + (made.orgLogoId ? (store.findLogo(org, made.orgLogoId) || {}).label : 'own') + ')');
 }
 
 async function main() {
   console.log('seeding', store.DATA_DIR);
   const superUser = await account(SUPER, 'inflam3');
-  if (superUser.role !== 'super') console.log('  note:', SUPER, 'is a plain user — set QRAD_SUPER_EMAIL before the first sign-up to own the platform');
+  if (superUser.role !== 'super') {
+    console.log('  note:', SUPER, 'is a plain user — whoever registers first on an empty store owns the platform, or set QRAD_SUPER_EMAIL');
+  }
 
   let org = await findOrg('inflam3');
   if (!org) {
-    org = await store.createOrg({ name: 'inflam3', slug: 'inflam3', ownerId: superUser.id, brand: BRAND, brandLock: true });
+    org = await store.createOrg({ name: 'inflam3', slug: 'inflam3', ownerId: superUser.id, brandLock: true });
     console.log('  created company', org.name, '→ join code', org.code);
   } else {
-    console.log('  company exists:', org.name, '→ join code', org.code, '· lock', org.brandLock ? 'on' : 'off');
+    console.log('  company exists:', org.name, '→ join code', org.code, '· logo required:', org.brandLock ? 'yes' : 'no');
   }
 
-  const staff = await account(STAFF, 'Staff Member');
+  for (const [label, dataUri] of LOGOS) {
+    if (store.orgLogos(org).some((l) => l.label === label)) continue;
+    try {
+      await store.addLogo(org.id, { label, dataUri });
+      console.log('  logo added:', label);
+    } catch (e) { console.log('  logo skipped:', label, '—', e.message); }
+  }
+  org = await store.getOrg(org.id);
+
+  const admin = await account(ADMIN, 'Line Manager');
+  if (admin.orgId !== org.id) await store.joinOrg(admin.id, org.id);
+  if ((await store.getUser(admin.id)).orgRole !== 'admin') {
+    await store.setOrgRole(admin.id, 'admin');
+    console.log('  appointed', ADMIN, '→ company admin (only a super can do this)');
+  }
+
+  const staff = await account(STAFF, 'Amina');
   if (staff.orgId !== org.id) await store.joinOrg(staff.id, org.id);
-  const reloaded = await store.getUser(staff.id);
-  if (reloaded.orgRole !== 'admin') {
-    await store.setOrgRole(staff.id, 'admin');
-    console.log('  promoted', STAFF, '→ company admin');
-  }
+  if ((await store.getUser(staff.id)).orgRole !== 'member') await store.setOrgRole(staff.id, 'member');
 
-  await card(superUser, org, 'Ei Myat Phyo', 'Founder', { linkedin: 'ei-myat-phyo', github: 'inflam3', x: 'eimyat' });
-  await card(staff, org, 'Aye Aye', 'Support', { github: 'inflam3' });
+  await card(superUser, org, 'Ei Myat Phyo', 'Founder', { linkedin: 'ei-myat-phyo', github: 'inflam3', x: 'eimyat' }, null);
+  const firstLogo = store.orgLogos(org)[0];
+  await card(admin, org, 'Aye Aye', 'Support', { github: 'inflam3' }, firstLogo && firstLogo.id);
+  const secondLogo = store.orgLogos(org)[1];
+  await card(staff, org, 'Noe Noe', 'Sales', {}, secondLogo && secondLogo.id);
 
-  console.log('\n  super admin  : ' + SUPER + ' / ' + PASS + '  →  /admin');
-  console.log('  company admin: ' + STAFF + ' / ' + PASS + '  →  /company');
-  console.log('  join code    : ' + org.code + '   (enter it at /signup to join as staff)');
+  console.log('\n  super admin  : ' + SUPER + ' / ' + PASS + '  →  /admin       (create companies, appoint admins)');
+  console.log('  company admin: ' + ADMIN + ' / ' + PASS + '  →  /company     (logos, staff, join code)');
+  console.log('  staff        : ' + STAFF + ' / ' + PASS + '  →  /company     (read-only)');
+  console.log('  join code    : ' + org.code + '   (optional at /signup)');
+  console.log('\n  restart the server after seeding — data/db.json is read once at boot.');
 }
 
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });

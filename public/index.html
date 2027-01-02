@@ -109,10 +109,19 @@
                 color:#8a5a12; background:#fff8ec; border:1px solid #f0d3a8; border-radius:999px; padding:2px 8px; }
   .pickhdr .lockbadge[hidden] { display:none; }
   .pickhdr .count { margin-left:auto; color:var(--mut); font-size:11.5px; }
-  /* frozen = the company owns this picker; visible for reference, not clickable */
-  .shapes.frozen { pointer-events:none; opacity:.72; outline:1px dashed #f0d3a8; outline-offset:6px; border-radius:12px; }
-  .shapes.frozen .shape[aria-pressed='true'] { opacity:1; }
-  input:disabled, select:disabled { opacity:.72; cursor:not-allowed; }
+  .locked-field { background:#f8fafc; color:#475569; border-style:dashed; cursor:not-allowed; }
+  input:disabled, select:disabled { opacity:.6; cursor:not-allowed; }
+  .orglogos { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0 0 12px; padding:10px 12px;
+              border:1px solid var(--line); background:#fff; border-radius:11px; }
+  .orglogos[hidden] { display:none; }
+  .orglogos .lglabel { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin-right:2px; }
+  .orglogos .lgb { display:flex; align-items:center; gap:6px; padding:5px 9px 5px 5px; border:1px solid var(--line);
+                   border-radius:9px; background:#fff; font-size:12px; color:var(--ink); cursor:pointer; }
+  .orglogos .lgb:hover { border-color:#c3d2f5; background:var(--accent-dim); }
+  .orglogos .lgb[aria-pressed='true'] { border-color:var(--accent); box-shadow:0 0 0 2px rgba(79,124,255,.16); font-weight:600; }
+  .orglogos .lgb img { width:22px; height:22px; object-fit:contain; border-radius:4px; background:#f8fafc; }
+  .orglogos .lgb.none span { color:var(--mut); }
+  .orglogos .lghint { font-size:11.5px; color:var(--mut); }
 .shapes { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px; }
   .shapes.eyes { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
   .shape { position:relative; border:1.5px solid var(--line); border-radius:11px; padding:7px 7px 4px;
@@ -291,13 +300,14 @@
         </div>
       </section>
 
+      <div class="orglogos" id="orgLogos" hidden></div>
       <div class="orgnote" id="orgNote" hidden>
         <b class="orgname"></b><span class="orgwhat"></span>
       </div>
 
       <!-- 3 ────────────────────────────────────────────────── -->
       <section class="panel">
-        <div class="pickhdr"><b>Dot style</b><span class="lockbadge" id="brandBadge" hidden>set by your company</span><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
+        <div class="pickhdr"><b>Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
         <p class="hint">Magnified patch of a real QR (8 modules across) so the shape is obvious — tap to use it.</p>
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
         <div class="pickhdr" style="margin:18px 0 6px"><span class="step ghost">·</span><b style="font-size:13px">Dot size</b><span class="now" id="dotScaleNow">auto</span><span class="count">bigger = heavier ink</span></div>
@@ -596,6 +606,9 @@ async function saveCard() {
   btn.textContent = wasEditing ? 'Updating…' : 'Saving…';
   try {
     const body = { vcard: payloadParams().vcard || {}, style: { ...styleParams(), ...(logoDataUri ? { logo: logoDataUri } : {}) } };
+    // Sent even when null: switching from a company mark to your own upload is a change,
+    // and a patch that omits it would leave the old company reference in place.
+    if (org && (org.logos || []).length) body.orgLogoId = orgLogoId;
     const res = await fetch(wasEditing ? '/api/cards/' + encodeURIComponent(wasEditing) : '/api/cards', {
       method: wasEditing ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin',
@@ -632,7 +645,9 @@ function copyUrl() {
     else q.set(k, v);
   }
   for (const [k, v] of Object.entries(req)) {
-    if (['payload', 'vcard', 'logo'].includes(k) || v == null) continue;
+    // logo/orgLogoId are dropped: /api/qr is unauthenticated, so a company mark is
+    // resolved by the card routes (/c/<handle>/qr.svg) instead of by URL
+    if (['payload', 'vcard', 'logo', 'orgLogoId'].includes(k) || v == null) continue;
     q.set(k, String(v));
   }
   const url = location.origin + '/api/qr?' + q.toString();
@@ -774,34 +789,76 @@ const setCheck = (id, on) => { const el = $(id); if (el) el.checked = !!on; };
 const setNum = (id, val) => { const el = $(id); if (el && val != null && Number.isFinite(Number(val))) el.value = String(val); };
 
 /**
- * A locked company brand is applied to the controls, and the controls are then
- * frozen. Without this the builder would let a staff member pick tiles and
- * colours that the server quietly throws away at save time.
+ * What the company owns in this page: the ORG line (shown, not editable) and the centre
+ * logo (chosen from the company's set). Shapes and colours stay the person's own — the
+ * builder must not disable anything else, because the server no longer overrides it.
  */
-let brandLock = null;
-const LOCK_IDS = ['fg', 'fg2', 'bg', 'gradientAngle', 'quietZone', 'logoSize', 'logoShape',
-  'ecLevel', 'dotScale', 'useGrad', 'transparent', 'logoBg', 'bridge', 'logoFile', 'logoRemove'];
-function applyBrandLock() {
-  const b = brandLock;
-  if (!b) return;
-  if (b.dotStyle) markTile('dotGrid', 'dot', b.dotStyle);
-  if (b.eyeStyle) markTile('eyeGrid', 'eye', b.eyeStyle);
-  ['fg', 'fg2', 'bg', 'logoShape', 'ecLevel'].forEach((k) => { if (b[k] != null && b[k] !== '') setText(k, b[k]); });
-  ['gradientAngle', 'quietZone', 'logoSize', 'bridge'].forEach((k) => { if (b[k] != null && b[k] !== '') setNum(k, b[k]); });
-  if ('logoBg' in b) setCheck('logoBg', !!b.logoBg);
-  if ('transparent' in b) { setCheck('transparent', !!b.transparent); $('canvas').classList.toggle('alpha', !!b.transparent); }
-  setCheck('useGrad', typeof b.fg2 === 'string' && /^#[0-9a-f]{6}$/i.test(b.fg2));
-  if (typeof b.logo === 'string' && b.logo.startsWith('data:image/')) {
-    logoDataUri = b.logo;
-    showLogo({ name: 'company logo', size: Math.round(b.logo.length * 0.75) }, b.logo);
+let org = null;
+let orgLogoId = null;
+function applyCompany(o) {
+  org = o;
+  if (!org) return;
+  const orgField = $('org');
+  if (orgField) {
+    orgField.value = org.name;
+    orgField.readOnly = true;
+    orgField.title = 'Set by your company';
+    orgField.classList.add('locked-field');
   }
-  document.body.classList.add('brandlocked');
-  ['dotGrid', 'eyeGrid'].forEach((id) => { const el = $(id); if (el) el.classList.add('frozen'); });
-  LOCK_IDS.forEach((id) => { const el = $(id); if (el) el.disabled = true; });
-  ['dotNow', 'eyeNow'].forEach((id) => { const el = $(id); if (el) el.title = 'Set by your company'; });
-  const badge = $('brandBadge');
-  if (badge) badge.hidden = false;
-  syncNow();
+  const note = $('orgNote');
+  if (note) {
+    note.hidden = false;
+    note.querySelector('.orgname').textContent = org.name;
+    note.classList.toggle('locked', !!org.requireLogo);
+    note.querySelector('.orgwhat').textContent = org.logos.length
+      ? (org.requireLogo
+        ? 'Your card prints as ' + org.name + ' and uses one of your company logos. Shapes, colours and everything else stay yours.'
+        : 'Your card prints as ' + org.name + '. Pick a company logo or use your own image — your call.')
+      : 'Your card prints as ' + org.name + '. Your company has no logos yet, so the centre badge is yours to choose.';
+  }
+  renderOrgLogos();
+}
+
+/** The logo row: company marks first, "None", then the personal upload when allowed. */
+function renderOrgLogos() {
+  const row = $('orgLogos');
+  if (!row || !org) return;
+  const logos = org.logos || [];
+  row.hidden = false;
+  row.innerHTML = '<span class="lglabel">Centre logo</span>' +
+    logos.map((l) => '<button class="lgb" type="button" data-id="' + l.id + '" aria-pressed="' +
+      String(orgLogoId === l.id) + '" title="' + l.label.replace(/["<>]/g, '') + '">' +
+      '<img src="' + l.url + '" alt=""><span>' + l.label.replace(/["<>]/g, '') + '</span></button>').join('') +
+    (logos.length && !org.requireLogo
+      ? '<button class="lgb none" type="button" data-id="" aria-pressed="' + String(!orgLogoId && !logoDataUri) + '"><span>none</span></button>' : '') +
+    (logos.length ? '' : '<span class="lghint">no company logos yet</span>') +
+    (org.requireLogo ? '<span class="lghint">company logos only</span>' : '');
+  row.querySelectorAll('.lgb').forEach((btn) => btn.addEventListener('click', () => pickOrgLogo(btn.dataset.id)));
+  const up = $('logoFile');
+  if (up && logos.length) up.disabled = !!org.requireLogo;
+}
+
+/**
+ * Choosing a company mark clears any personal upload, and the bytes are fetched once so the
+ * live preview shows the same thing the saved card will render.
+ */
+async function pickOrgLogo(id) {
+  if (!org) return;
+  if (!id) {
+    orgLogoId = null; clearLogo(); renderOrgLogos(); preview(); return;
+  }
+  orgLogoId = id;
+  clearLogo();
+  try {
+    const res = await fetch(org.logos.find((l) => l.id === id).url + '?as=data', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    logoDataUri = (await res.text()).trim();
+    const label = (org.logos.find((l) => l.id === id) || {}).label || 'company logo';
+    showLogo({ name: label, size: Math.round(logoDataUri.length * 0.75) }, logoDataUri);
+  } catch (e) {
+    showError('Could not load that company logo for the preview. The saved card will still use it.');
+  }
+  renderOrgLogos();
   preview();
 }
 
@@ -821,6 +878,8 @@ function fillCard(card) {
   }
 
   const st = card.style || {};
+  orgLogoId = card.orgLogoId || null;   // which company mark this card already uses
+  if (org) renderOrgLogos();
   if (st.dotStyle) markTile('dotGrid', 'dot', st.dotStyle);
   if (st.eyeStyle) markTile('eyeGrid', 'eye', st.eyeStyle);
   setNum('ecLevel', null);
@@ -890,7 +949,7 @@ async function boot() {
     $('eyeCount').textContent = (styles.eyeStyles || []).length + ' shapes';
     if (!styles.dotStyles.includes(sel.dot)) sel.dot = styles.dotStyles[0];
     if ((styles.eyeStyles || []).includes(sel.eye) === false) sel.eye = (styles.eyeStyles || [])[0];
-    if (brandLock) applyBrandLock(); // tiles only exist after this feed lands
+    if (org) applyCompany(org); // a chosen logo must survive the gallery repaint
   } else {
     $('dotGrid').innerHTML = $('eyeGrid').innerHTML = '<div class="loading">shape feed unavailable</div>';
   }
@@ -937,17 +996,8 @@ async function boot() {
       ? '<span class="who">' + user.email.replace(/[<>&"]/g, '') + '</span> · <a href="/dashboard">My cards</a> · <a href="#" id="signout">Sign out</a>'
       : '<a href="/signup">Create a card</a> <a href="/login">Sign in</a>';
     if (user && user.org) {
-      const orgName = user.org.name.replace(/[<>&"]/g, '');
-      const links = ' · <a href="/company">Company</a>';
-      $('auth').insertAdjacentHTML('beforeend', links);
-      const note = $('orgNote');
-      note.hidden = false;
-      note.querySelector('.orgname').textContent = orgName;
-      note.classList.toggle('locked', !!user.org.brandLock);
-      note.querySelector('.orgwhat').textContent = user.org.brandLock
-        ? 'Company style is locked, so the pickers below are set by ' + user.org.name + ' and cannot be changed here. Your name, phone, email and links stay yours.'
-        : 'Their style prefills your card, and you can change any of it.';
-      if (user.org.brandLock) { brandLock = user.org.brand || {}; applyBrandLock(); }
+      $('auth').insertAdjacentHTML('beforeend', ' · <a href="/company">Company</a>');
+      applyCompany(user.org);   // shapes and colours stay the person's own; see lib/orgs.js
     }
     const out = document.getElementById('signout');
     if (out) out.addEventListener('click', (e) => {

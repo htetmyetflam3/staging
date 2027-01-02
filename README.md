@@ -13,9 +13,9 @@ On top of the generator there is a **dynamic card** layer: save a contact as a h
 profile at `/c/<handle>`, sign in to edit it later, and the QR you already printed keeps
 working because it points at the address, not at the data.
 
-Companies sit above that: a **super admin** creates the company and issues a join code, staff
-enter the code at sign-up, and the company's brand — colours, shapes, logo, `ORG` line — is
-applied to their cards on every save. See [Companies, roles and join
+Companies sit above that: a **super admin** creates the company and appoints an admin, the admin
+adds staff profiles, and each card then prints the company name with one of the company's logos in
+the middle. Shapes and colours stay the employee's own choice. See [Companies, roles and join
 codes](#companies-roles-and-join-codes).
 
 Output is a resolution-independent **SVG** (or rasterized **PNG**), so you can
@@ -70,8 +70,8 @@ curl -X POST http://localhost:3000/api/qr -H 'Content-Type: application/json' \
 
 ```bash
 npm run verify   # decodes every shape + logo occlusion, rewrites lib/scan-profiles.json
-npm run e2e      # 127 checks over HTTP: accounts, ownership, aliases, .vcf, QR payloads,
-                 #   social profiles, crisp output, companies/roles/join codes
+npm run e2e      # 157 checks over HTTP: accounts, ownership, aliases, .vcf, QR payloads,
+                 #   social profiles, crisp output, companies/roles/logos/profiles
 npm run seed     # demo company + super admin + company admin + one card each (see below)
 ```
 
@@ -202,89 +202,116 @@ Logos must be PNG/JPEG/WebP/GIF data URIs under 256 KB.
 
 ## Companies, roles and join codes
 
-Want to click the whole thing before reading it? `npm run seed` builds it in `data/`:
+A company owns **two things** on a member's card: the `ORG:` line and the centre logo.
+Everything else — dot shape, eye shape, colours, quiet zone, correction level, logo size —
+belongs to the person. That is the whole design, and it is deliberate.
 
 ```
-super admin   demo@qrad.app    / demo-card-1234   ->  /admin      (create companies)
-company admin staff@qrad.app   / demo-card-1234   ->  /company    (brand, code, staff)
-join code     printed by the seed, e.g. QRAD-RZ5T  ->  enter it at /signup to land as staff
+GET    /company                      the signed-in person's company (404 without one)
+POST   /company/members              admin: create a staff profile (name, email, temp password)
+POST   /company/lock                 admin: require a company logo, or stop requiring it
+POST   /company/rotate               admin: new join code
+POST   /company/remove               admin: take someone off the staff list
+POST   /company/leave                member: detach your own account
+
+POST   /join                         an existing account attaches with a code (?next= allowed)
+
+GET    /admin                        super only (403 for everyone else)
+POST   /admin/orgs                   super: create a company
+GET    /admin/orgs/:id               super only
+POST   /admin/orgs/:id/members       super: create a profile, optionally as the company admin
+POST   /admin/orgs/:id/grant|demote  super: appoint or revoke an admin
+POST   /admin/orgs/:id/name          super: rename the company
+POST   /admin/orgs/:id|rotate|lock|remove
+POST   /org/logo-add                 admin or super: add a company logo
+POST   /org/logo-remove              admin or super: delete one
+GET    /org/:orgId/logo/:logoId      the logo as an image (`?as=data` for the data URI)
+
+GET    /account                      change your own password (requires the current one)
 ```
 
-Two things about the file store that will bite you otherwise:
+### Roles, and what each one cannot do
 
-* **`npm run e2e` deletes the database it points at** — that is how it starts from a known
-  state. Run it *before* seeding, or isolate it: `QRAD_DATA_DIR=/tmp/qrad-test npm run e2e`.
-* **`data/db.json` is read once at boot.** Seeding, replacing or editing the file under a
-  running server does nothing until you restart it — a card saved by another process is not
-  visible, and the next write from the live server overwrites the file wholesale.
+| role | how they get it | can | cannot |
+|---|---|---|---|
+| **super** | `QRAD_SUPER_EMAIL`, or the first account on an empty store | create companies, appoint/revoke admins, rename, everything a company admin can | edit or delete anyone's card (`403`) |
+| **admin** | created or promoted by a super | manage that company's logos, add staff profiles, rotate the code, remove staff | appoint another admin, open `/admin`, touch a colleague's card |
+| **member** | created by their admin, or signed up with the code | their own cards, read-only view of the company | change anything about the company |
 
+An admin cannot promote anyone, including itself — promotion lives one level up, so a leaked
+staff login cannot grow into a platform owner.
 
-Three roles, one code, and a rule about who may overwrite whose style.
+### Profiles, not just invitations
 
-```
-GET    /company                        the signed-in person's own company (404 without one)
-POST   /join                           signed-in user attaches with a code (already registered)
-POST   /company/brand                  admin: set the shared style
-POST   /company/lock                   admin: lock or unlock it
-POST   /company/rotate                 admin: new join code
-POST   /company/remove                 admin: take someone off the staff list
-POST   /company/leave                  member: detach your own account
+There is no mail transport, so a profile is created rather than invited: the admin (or you, as
+super, for the first admin) types a name, an email and a temporary password. That person signs in
+at `/login` and changes the password at **`/account`**, which asks for the current one, requires
+10+ characters, confirms the repeat, and clears the session so every open tab has to prove it
+knows the new password. The password is never echoed back into a page.
 
-GET    /admin                          super only (403 for everyone else)
-POST   /admin/orgs                     super: create a company
-GET    /admin/orgs/:id                 super, or an admin of that company
-POST   /admin/orgs/:id/grant|demote    super: promote a member to admin, or revoke it
-POST   /admin/orgs/:id|remove|rotate|lock|brand     same actions as /company, on any company
-```
+The join code stays as the self-serve path: `/signup` has an optional **code** field, and
+`POST /join` is the same for someone who registered first. A wrong code answers `404` and **keeps
+the account** — a typo must not cost someone their password. Codes are `QRAD-` plus four of the
+31 characters `23456789ABCDEFGHJKMNPQRSTUVWXYZ`: no `0 O 1 I L`, because these get read aloud and
+typed on a phone, and they are chosen with `crypto.randomInt` rather than `bytes % length`, which
+was biased for a value that is the only secret guarding a staff list. Rotation stops new joins and
+removes nobody.
 
-`/signup` takes an optional **code** field, so a new employee enters the code while creating the
-account. `POST /join` is the same thing for someone who already signed up, and lands back on the
-page they came from via `?next=` (filtered to same-site paths, so it cannot be used as an open
-redirect). Both attach
-`user.orgId` + `user.orgRole = 'member'`, and both *keep the account* if the code is wrong —
-a typo in a join code should not cost someone their password. Wrong codes answer `404`
-("no company uses that code") rather than a lookup table of live codes.
+### What the logo rule actually does
 
-* **super** — the platform owner. Set `QRAD_SUPER_EMAIL=you@example.com` before the first sign-up,
-  or the very first account on an empty store gets the role. Case-insensitive match on email.
-* **admin** — a member promoted by a super. A company admin **cannot** grant admin to anyone,
-  including themselves: promotion is deliberately one level above, so a compromised staff
-  account cannot grow into a platform owner.
-* **member** — edits their own cards; the company console and its forms are read-only for them.
+`org.logos` holds up to 6 marks (label + data URI, ≤256 KB each, PNG/JPEG/WebP/GIF). A card stores
+**`orgLogoId`**, not a copy of the bytes, and the QR routes resolve it at render time — so when a
+company replaces a blurry mark, every live card picks it up without anyone re-saving. Serving by
+id is immutable (a new upload is a new id, never an overwrite) so an already-printed card can never
+silently point at different art. If a logo is deleted, cards referencing it fall back to their own
+`style.logo`, or to no badge.
 
-### What a locked brand does
+* **Require a company logo** (the default): staff pick from the set, and a card with no explicit
+  choice gets the first logo. Uploading a personal image is a `400` with an explanation, not a
+  silent overwrite.
+* **Not required**: the first logo prefills a *new* card only when that person did not supply an
+  image of their own, and existing cards are never restyled.
 
-`org.brand` holds the same whitelist of style keys the card API accepts (`dotStyle`, `eyeStyle`,
-`ecLevel`, `fg`, `fg2`, `bg`, `gradientAngle`, `logo`, `logoSize`, `logoBg`, `logoShape`,
-`transparent`). With `brandLock` on — the default when a company is created — every save by a
-member runs through `applyBrand()`:
+The builder reflects exactly this and nothing more: the `Company` field is prefilled and
+read-only, a logo row offers the company marks, and the upload is disabled only when the company
+requires its own. **The shape tiles, colour fields and every other control stay usable**, because
+the server no longer touches them.
 
-* `vcard.org` becomes the company name, whatever was typed
-* the brand's style keys replace the member's, on create **and** on every patch
-* the member's own `fn`, `tel`, `email`, `url`, `note` and social profiles are untouched
-* with the lock **off**, the brand only prefills a *new* card, and nothing is forced afterwards
+### Why the brand does not reach the style
 
-The builder knows the difference: when a lock is in effect, `/api/me` returns the brand, the
-shape tiles and colour fields are filled from it and then disabled, and a note says who set it —
-rather than letting someone pick magenta hearts and quietly storing the company blue.
+An earlier version of this feature locked the whole style: a company could own `dotStyle`,
+`eyeStyle`, `fg`, `fg2`, `bg`, `gradientAngle`, `ecLevel`, `logoSize`, `logoShape`, `logoBg`,
+`transparent`, and every one of them was stamped over the member's choice on every save. It was
+removed, for reasons worth recording:
 
-**Cards record `orgId`**, so the console can list what the company actually has live. Only cards
-created *while* attached appear there; anything made before joining stays a personal card.
+* **A phone-number edit reshaped the code.** `PATCH {vcard:{tel}}` rewrote eight style fields the
+  owner never mentioned, so a card could move from a scan-safe shape into a decorative tier
+  (`npm run verify` grades them) without anyone choosing it.
+* **It broke reprinting.** A printed sticker is ink and cannot change, but the file it came from
+  could no longer be reproduced after a rebrand — a reprint was a different picture from the one
+  in stock, and nothing recorded which.
+* **The history was gone.** `updateOrg` merges `brand` in place, so the retired look was
+  unrecoverable and there was no way to tell which brand a card had been rendered under.
+* **A brand is not a design system.** The thing that makes a card verifiably *from* a company is
+  its name and its mark. Colours and module shapes are how a QR is tuned to print well, and the
+  person holding the printer knows that better than an admin in a settings page.
 
-### Not built, on purpose or otherwise
+`applyBrand()` is still the single place this is decided, and it is now short: set `vcard.org`,
+resolve `orgLogoId`, and refuse a personal logo when the company requires its own.
 
-* **No brand snapshot.** A card stores the brand as applied at save time, so already-printed
-  codes are safe from a rebrand — until their owner edits the card, which pulls in the new brand
-  and silently diverges from what is printed. `card.createdUnder` (a snapshot taken at creation,
-  used for rendering) is the fix and is not implemented.
-* **Admins manage people and the brand, not cards.** A company admin cannot edit or delete a
-  staff member's card; even a super gets `403` on someone else's card. Cards stay owned by people.
-* **No invitations, no email.** A join code is the only entry path, which means the code *is* the
-  credential: rotate it after anyone leaves.
-* **One company per account, and switching is refused, not silent.** A second code for someone
-  already attached answers `409` with "Your account already belongs to …" and leaves the old
-  membership intact — a stolen-or-typed-wrong code cannot quietly relocate a person's staff cards.
-* **No org switch on the public card.** The company name is written into `vcard.org` at save time.
+### Still not built
+
+* **One company per account.** `POST /join` for a second code answers `409` and leaves the old
+  membership intact — a mistyped or stolen code cannot quietly relocate someone's staff cards.
+* **Admins never touch another person's card.** Not a company admin, and not the super admin:
+  `PATCH /api/cards/:id` on someone else's card is `403` for everyone but its owner.
+* **No email, so no delivery.** Whoever creates a profile hands the password over some other way.
+  Rotate the join code after anyone leaves, since the code is the other credential.
+* **A card made before joining stays personal**, including its logo. It is stamped with `orgId`
+  only when the company is attached at create time.
+* **No brand versioning.** `updateOrg` merges the record in place, so a retired logo set or an old
+  company name is not recoverable. Id-referenced logos make the *art* reproducible per card, which
+  is as far as it goes.
 
 ## Deploying
 
@@ -507,7 +534,7 @@ server.js           Express API (endpoints above) + mounts the card router
 lib/store.js        storage driver: local JSON file, or Vercel KV when env vars exist
 lib/auth.js         scrypt passwords, signed-cookie sessions, CSRF + login throttling
 lib/cards.js        card router: /api/cards, /c/:handle, .vcf, per-card QR routes
-lib/orgs.js         company router: /admin, /company, join codes, applyBrand()
+lib/orgs.js         company router: /admin, /company, logos, profiles, applyBrand()
 lib/social.js       12 social services: handle -> canonical profile URL, scheme allowlist
 lib/views.js        server-rendered layout for card / dashboard / auth pages
 public/app.css      styling for those server-rendered pages
