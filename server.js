@@ -8,7 +8,7 @@
  *   GET  /api/vcard             -> vCard text (preview the payload)
  *   GET  /api/styles            -> available styling options + measured tiers
  *   GET  /gallery               -> browsable sheet of every dot / eye style
- *   GET  /api/health            -> { ok, png }
+ *   GET  /api/health            -> { ok, png, store }
  *
  * Payload: either `payload` (raw string) or `vcard` (object, see lib/vcard.js).
  * Styling options: see DEFAULTS in lib/qr.js.
@@ -20,13 +20,19 @@ const { renderQR, DOT_STYLES, EYE_STYLES, EC_LEVELS, DEFAULTS, DOT_AUTO_SCALE, B
 const { buildVCard } = require('./lib/vcard');
 const { svgToPng, crispSize, hasPngSupport } = require('./lib/png');
 const { galleryHTML } = require('./lib/gallery');
+const { router: cardsRouter } = require('./lib/cards');
+const store = require('./lib/store');
+const storeDriver = store.driver;
 
 // Measured decode tiers from `node scripts/verify.js` (missing file = no tiers).
 let SCAN_PROFILES = null;
 try { SCAN_PROFILES = require('./lib/scan-profiles.json'); } catch (_) {}
 
 const app = express();
+// Behind Vercel's edge the real client IP / protocol arrive as forwarded headers.
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '12mb' })); // room for base64 logos
+app.use(express.urlencoded({ extended: false })); // sign-in / sign-up forms post urlencoded
 app.use(express.static(path.join(__dirname, 'public'), {
   // HTML must never be cached, or an edited page can look broken in a preview tab.
   setHeaders(res, filePath) {
@@ -98,7 +104,7 @@ function sendQR(res, src) {
   }
 }
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, png: hasPngSupport() }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, png: hasPngSupport(), store: storeDriver.name }));
 
 app.get('/api/styles', (_req, res) =>
   res.json({
@@ -130,13 +136,44 @@ app.get('/gallery', (_req, res) => res.type('html').send(galleryHTML()));
 app.get('/api/vcard', (req, res) => {
   const payload = resolvePayload(req.query);
   if (!payload) return res.status(400).json({ error: 'Provide vCard fields, e.g. ?fn=Jane%20Doe&tel=+81...' });
-  res.type('text/plain; charset=utf-8').send(payload);
+  // text/vcard (not text/plain) is what makes a phone offer "Add Contact".
+  res.type('text/vcard; charset=utf-8').send(payload);
 });
 
 app.get('/api/qr', (req, res) => sendQR(res, req.query));
 app.post('/api/qr', (req, res) => sendQR(res, req.body || {}));
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`qrad listening on http://0.0.0.0:${PORT} (PNG: ${hasPngSupport() ? 'yes' : 'no'})`);
+// Accounts, saved cards and the public /c/:handle pages.
+app.use(cardsRouter());
+
+// Last-resort net: a rejected promise from middleware must not kill a warm instance.
+process.on('unhandledRejection', (err) => console.error('[qrad] unhandled rejection:', (err && err.stack) || err));
+
+app.use((err, req, res, next) => {
+  // Expected rejections (400 validation, 401/403, 404) are responses, not incidents.
+  if (!err || !err.status || err.status >= 500) console.error('[qrad] request failed:', (err && err.stack) || String(err));
+  if (res.headersSent) return next(err);
+  const status = Number(err && err.status) || 500;
+  if (!String(req.path).startsWith('/api/')) {
+    return res.status(status).type('html').send(
+      '<!doctype html><meta charset=utf-8><title>qrad error</title>' +
+      '<body style="font:15px system-ui;padding:40px;max-width:640px;margin:auto">' +
+      '<h1 style="font-size:20px">Something went wrong</h1>' +
+      '<p style="color:#64748b">' + String(status) + ' — ' +
+      String((err && err.message) || 'internal error').replace(/[<>&]/g, '') +
+      '</p><p><a href="/">Back to the builder</a></p>');
+  }
+  res.status(status).json({ error: status >= 500 ? 'Internal error.' : String((err && err.message) || err) });
 });
+
+const PORT = process.env.PORT || 3000;
+if (require.main === module) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`qrad listening on http://0.0.0.0:${PORT} (PNG: ${hasPngSupport() ? 'yes' : 'no'}, store: ${store.driver.name})`);
+    if (store.driver.name !== 'vercel-kv' && process.env.VERCEL) {
+      console.warn('[qrad] running on Vercel with the file store: accounts and cards vanish on the next cold start. Set KV_REST_API_URL + KV_REST_API_TOKEN.');
+    }
+  });
+}
+
+module.exports = app;

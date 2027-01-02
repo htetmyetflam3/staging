@@ -157,6 +157,20 @@
               font-family:ui-monospace,monospace; color:var(--mut); }
   .metaline:empty { display:none; }
   .metaline span { background:#f1f4f9; border:1px solid var(--line); padding:2px 7px; border-radius:6px; }
+  .auth { font-size:12.5px; color:#c8d3e5; padding-left:6px; }
+  .auth a { color:#c8d3e5; text-decoration:none; padding:6px 10px; border-radius:8px; }
+  .auth a:hover { background:#22304b; color:#fff; }
+  .auth .who { color:#fff; }
+  .saved { margin-top:12px; border:1px solid #b7dfc2; background:#f2fbf4; border-radius:10px; padding:11px 12px; }
+  .saved[hidden] { display:none; }
+  .savedhd { font-size:12.5px; color:#145c2e; margin-bottom:8px; }
+  .editing { font: 500 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color:#4a5568; margin:0 0 8px; }
+  .editing[hidden] { display:none; }
+  .editing b { color:#1f4e8c; }
+  .okdot { display:inline-grid; place-items:center; width:15px; height:15px; border-radius:50%;
+           background:var(--ok); color:#fff; font-size:10px; margin-right:4px; }
+  .saved code { flex:1; min-width:0; font-size:11.5px; background:#fff; border:1px solid var(--line);
+                padding:6px 8px; border-radius:7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .err { display:none; margin-top:12px; padding:10px 12px; border-radius:9px; background:#fdecea;
          color:var(--warn); font-size:13px; border:1px solid #f6c6c2; }
 
@@ -191,8 +205,8 @@
     </a>
     <nav class="nav">
       <a href="/gallery">Style gallery</a>
-      <a href="/api/styles">API</a>
-      <a class="cta" href="#fn">Start a card</a>
+      <a href="/dashboard">My cards</a>
+      <span class="auth" id="auth"></span>
     </nav>
   </div>
 </header>
@@ -311,6 +325,16 @@
         </div>
         <div class="actions">
           <button class="btn" id="download">Download QR</button>
+          <button class="btn ghost" id="savecard">Save as card</button>
+        </div>
+        <div class="saved" id="saved" hidden>
+          <p class="editing" id="editing" hidden>Editing <b id="editingSlug"></b> — saving updates this card, so QR codes you already printed keep working.</p>
+          <div class="savedhd"><span class="okdot">✓</span> Card saved — this link is what the QR points at, so editing the card updates every printed copy.</div>
+          <div class="row">
+            <code id="cardurl"></code>
+            <button class="btn ghost sm" type="button" id="cardcopy">Copy link</button>
+            <a class="btn sm" id="cardopen" href="#" target="_blank" rel="noopener">Open card</a>
+          </div>
         </div>
       </section>
     </aside>
@@ -463,6 +487,46 @@ async function download() {
   }
 }
 
+async function saveCard() {
+  const btn = $('savecard');
+  const err = $('err');
+  if (payloadParams().payload) {
+    err.style.display = 'block';
+    err.textContent = 'Cards store structured fields — clear the raw vCard text first.';
+    return;
+  }
+  const wasEditing = editing.id;
+  btn.disabled = true;
+  btn.textContent = wasEditing ? 'Updating…' : 'Saving…';
+  try {
+    const body = { vcard: payloadParams().vcard || {}, style: { ...styleParams(), ...(logoDataUri ? { logo: logoDataUri } : {}) } };
+    const res = await fetch(wasEditing ? '/api/cards/' + encodeURIComponent(wasEditing) : '/api/cards', {
+      method: wasEditing ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin',
+    });
+    const out = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 404) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); return; }
+    if (!res.ok || !out.card) throw new Error(out.error || ('HTTP ' + res.status));
+    const card = out.card;
+    editing.id = card.id; editing.slug = card.slug;
+    $('cardurl').textContent = card.url;
+    $('cardopen').href = card.url;
+    $('saved').hidden = false;
+    $('savecard').textContent = 'Update card';
+    $('editingSlug').textContent = '/c/' + card.slug;
+    $('editing').hidden = false;
+    if (history.replaceState) history.replaceState(null, '', '/?card=' + encodeURIComponent(card.id));
+    err.style.display = 'none';
+    $('saved').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } catch (e) {
+    err.style.display = 'block';
+    err.textContent = 'Could not save the card: ' + String(e.message || e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = wasEditing ? 'Update card' : 'Save as card';
+  }
+}
+
 function copyUrl() {
   const q = new URLSearchParams();
   const req = fullRequest({ size: 1024, format: 'png' });
@@ -599,6 +663,77 @@ async function getJSON(url) {
   }
 }
 
+/* ----------------------------------------------------------------------
+ * Edit mode. /?card=<id> loads a saved card back into the builder, and the
+ * save button patches that card instead of creating a new one — which is the
+ * whole point of a dynamic QR: the address never changes, the data does.
+ * ------------------------------------------------------------------- */
+const editing = { id: null, slug: null };
+
+const setText = (id, val) => { const el = $(id); if (el) el.value = val == null ? '' : String(val); };
+const setCheck = (id, on) => { const el = $(id); if (el) el.checked = !!on; };
+const setNum = (id, val) => { const el = $(id); if (el && val != null && Number.isFinite(Number(val))) el.value = String(val); };
+
+function markTile(gridId, kind, value) {
+  sel[kind] = value;
+  $(gridId).querySelectorAll('.shape').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === value)));
+}
+
+function fillCard(card) {
+  const v = card.vcard || {};
+  setText('raw', '');                       // structured fields only; raw text has no card behind it
+  ['fn', 'org', 'title', 'tel', 'email', 'url', 'note'].forEach((k) => setText(k, v[k]));
+
+  const st = card.style || {};
+  if (st.dotStyle) markTile('dotGrid', 'dot', st.dotStyle);
+  if (st.eyeStyle) markTile('eyeGrid', 'eye', st.eyeStyle);
+  setNum('ecLevel', null);
+  const ec = $('ecLevel'); if (ec && st.ecLevel) ec.value = st.ecLevel;
+  setText('fg', st.fg);
+  setText('bg', st.transparent ? '#ffffff' : (st.bg === 'transparent' ? '#ffffff' : st.bg));
+  setCheck('transparent', !!st.transparent);
+  if (st.fg2) { setText('fg2', st.fg2); setCheck('useGrad', true); } else setCheck('useGrad', false);
+  setNum('gradientAngle', st.gradientAngle);
+  setNum('quietZone', st.quietZone);
+  setNum('logoSize', st.logoSize);
+  const ls = $('logoShape'); if (ls && st.logoShape) ls.value = st.logoShape;
+  setCheck('logoBg', st.logoBg);
+  if (st.dotScale != null) { setNum('dotScale', st.dotScale); dotScaleAuto = false; }
+  else { dotScaleAuto = true; }
+  $('canvas').classList.toggle('alpha', !!st.transparent);
+  syncColorUI();
+
+  if (st.logo) {
+    logoDataUri = st.logo;
+    const kb = Math.round(st.logo.length * 0.75 / 1024);
+    showLogo({ name: 'card-logo', size: kb * 1024 }, st.logo);
+  } else clearLogo();
+}
+
+async function loadForEdit(id) {
+  let res;
+  try { res = await fetch('/api/cards/' + encodeURIComponent(id), { credentials: 'same-origin' }); }
+  catch (e) { return; }
+  if (res.status === 401 || res.status === 404) {
+    showError('That card is not yours to edit. Sign in with the account that created it.');
+    return;
+  }
+  const { card } = await res.json().catch(() => ({}));
+  if (!card) return;
+  editing.id = card.id;
+  editing.slug = card.slug;
+  fillCard(card);
+  $('savecard').textContent = 'Update card';
+  const url = card.url || (location.origin + '/c/' + card.slug);
+  $('saved').hidden = false;
+  $('cardurl').textContent = url;
+  $('cardopen').href = url;
+  $('editingSlug').textContent = '/c/' + card.slug;
+  $('editing').hidden = false;
+  syncNow();
+  preview();
+}
+
 async function boot() {
   paintSwatches('fgSwatches', 'fg', 'fgHex', FG_COLORS, false);
   paintSwatches('bgSwatches', 'bg', 'bgHex', BG_COLORS, true);
@@ -657,10 +792,31 @@ async function boot() {
     fr.readAsDataURL(file);
   });
   $('logoRemove').addEventListener('click', () => { clearLogo(); preview(); });
+  fetch('/api/me', { credentials: 'same-origin' }).then((r) => r.json()).then(({ user }) => {
+    $('auth').innerHTML = user
+      ? '<span class="who">' + user.email.replace(/[<>&"]/g, '') + '</span> · <a href="/dashboard">My cards</a> · <a href="#" id="signout">Sign out</a>'
+      : '<a href="/signup">Create a card</a> <a href="/login">Sign in</a>';
+    const out = document.getElementById('signout');
+    if (out) out.addEventListener('click', (e) => {
+      e.preventDefault();
+      fetch('/logout', { method: 'POST', credentials: 'same-origin' }).then(() => location.reload());
+    });
+  }).catch(() => { $('auth').innerHTML = '<a href="/login">Sign in</a>'; });
+
+  $('savecard').addEventListener('click', saveCard);
   $('render').addEventListener('click', preview);
   $('download').addEventListener('click', download);
   $('copy').addEventListener('click', copyUrl);
+  $('cardcopy').addEventListener('click', () => {
+    const url = $('cardurl').textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+      .then(() => { $('cardcopy').textContent = 'Copied \u2713'; setTimeout(() => ($('cardcopy').textContent = 'Copy link'), 1400); })
+      .catch(() => prompt('Card link', url));
+  });
   preview();
+
+  const cardParam = new URLSearchParams(location.search).get('card');
+  if (cardParam) loadForEdit(cardParam);
 }
 boot();
 </script>
