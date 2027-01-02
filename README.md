@@ -1,8 +1,8 @@
 # qrad — vCard QR generator
 
 A small Node.js backend that renders **fully styled QR codes** — **22 dot styles,
-21 eye styles**, gradients, transparent backgrounds and logo overlays: everything the
-free Android QR apps gate behind a subscription. It specializes in **vCard** payloads
+21 eye styles**, gradients, transparent backgrounds, logo overlays and **12 social profile
+fields**: everything the free Android QR apps gate behind a subscription. It specializes in **vCard** payloads
 (digital business cards) but can encode any text.
 
 A live **`/gallery`** page shows every style (so you never need to screenshot an app to
@@ -158,6 +158,14 @@ No dependencies, no session table:
 * 8 failed sign-ins per 15 minutes per IP; 10-character minimum password
 * card pages send `noindex,nofollow` — a public contact page is opt-in by link, not by search
 
+### Not there yet: organisations and roles
+
+There is exactly **one kind of account**. `org` and `title` are free text inside a card, so
+anyone can type any company name — nothing ties a card to a company, and no company can own,
+approve or brand its staff's cards. There is no admin, no invitation flow and no shared style.
+Building that means an `org` document (brand + style defaults + logo), a membership table with
+roles, and rules for which fields an employee may change — see the roadmap section below.
+
 ## Card API
 
 ```
@@ -175,11 +183,34 @@ GET    /c/:handle/qr.svg?size=520[&mode=inline][&format=png]
 GET    /c/:handle/qr.png?size=1024[&mode=inline]
 ```
 
-`POST`/`PATCH` validate before storing: phone and email shapes, per-field length limits, and
+`POST`/`PATCH` validate before storing: phone and email shapes, social profile schemes,
+per-field length limits, and
 a **whitelist** for style (`dotStyle`, `eyeStyle`, `ecLevel`, hex colours, numeric ranges) —
 an unknown key is dropped, not stored. `logoSize` is clamped to 0–0.3 on cards, which is the
 window `npm run verify` measured as scan-reliable, because a card is meant to be printed.
 Logos must be PNG/JPEG/WebP/GIF data URIs under 256 KB.
+
+## Roadmap: company / admin model (not built)
+
+Agreed direction, so the shape is written down rather than improvised later:
+
+```
+org   { id, name, slug, brand: { logo, fg, fg2, dotStyle, eyeStyle, ecLevel }, ownerId }
+member{ orgId, userId, role: 'admin' | 'member' }
+card  { …, orgId?, createdUnder: brandSnapshot }   // card keeps its own copy
+```
+
+* **admin** — creates the company, sets its brand, invites staff, can edit/revoke any card
+  under it, sees aggregate save counts
+* **member** — edits only their own card; the company block (name, logo, colours) is
+  prefilled and locked, so every employee's code matches the brand without a designer
+* a card carries a **snapshot** of the brand it was made under, so a rebrand cannot silently
+  change QR codes that are already printed
+
+The two decisions that actually cost something are **how staff get added** (admin invites by
+email, a join code, or domain auto-claim) and **how firmly the brand is locked** (prefill and
+let people override, or refuse the override on save). Storage and QR logic are not the hard
+part here.
 
 ## Deploying
 
@@ -228,6 +259,53 @@ fallback — the health endpoint reports `png` support.
 (`{street, city, region, zip, country, type}`), `note`, `uid`, plus `extra`
 for any other verbatim vCard lines. Output is vCard 3.0 with proper escaping
 and 75-octet line folding. UTF-8 (e.g. Japanese names) is supported.
+
+
+## Social profiles
+
+Twelve services, encoded as `X-SOCIALPROFILE` — the field iOS Contacts writes and Google
+Contacts imports, so they arrive on the phone as tappable profiles rather than a note full of
+text. Users type a **username**; the server turns it into a canonical profile URL:
+
+```
+linkedin: "ei-myat-phyo"                       -> https://www.linkedin.com/in/ei-myat-phyo
+x: "@inflam3"                                  -> https://x.com/inflam3
+whatsapp: "+95 9-4123 456"                     -> https://wa.me/9594123456
+github: "https://github.com/inflam3"           -> kept as pasted
+```
+
+| Service | key | prefix assumed |
+|---|---|---|
+| LinkedIn | `linkedin` | linkedin.com/in/ |
+| X / Twitter | `x` | x.com/ (written as `TYPE=twitter`, the name contacts apps expect) |
+| Instagram | `instagram` | instagram.com/ |
+| Facebook | `facebook` | facebook.com/ |
+| GitHub | `github` | github.com/ |
+| YouTube | `youtube` | youtube.com/@ |
+| TikTok | `tiktok` | tiktok.com/@ |
+| Telegram | `telegram` | t.me/ |
+| WhatsApp | `whatsapp` | wa.me/ (digits only) |
+| Dribbble | `dribbble` | dribbble.com/ |
+| Behance | `behance` | behance.net/ |
+| Medium | `medium` | medium.com/@ |
+
+The list is the registry in `lib/social.js`, also served by `GET /api/styles` as `social[]`
+so a client can build the form without hardcoding it.
+
+Because these values become `<a href>` on a public page, normalisation is also the security
+boundary, and it is strict:
+
+* only `http:` / `https:` survive — `javascript:` and `data:` are rejected with 400
+* URLs with embedded credentials (`https://user:pass@host`) are rejected, not silently kept
+* control characters, quotes and angle brackets cannot appear in a handle
+* a value that is neither a plausible handle nor an http(s) URL is rejected with a message
+  naming the service ("WhatsApp needs a full number with country code") rather than stored
+  as a broken link
+* an empty map is meaningful: `PATCH {vcard:{social:{}}}` clears them all
+
+Send them as `vcard.social = {…}` (JSON) or as flat params (`?linkedin=handle&github=handle`),
+which is what the builder and `/api/qr` use. Blank fields are omitted from the vCard entirely,
+so they cost zero modules.
 
 ## Style options
 
@@ -322,7 +400,7 @@ Near-square shapes were pulled further apart so they are distinguishable when sm
 `rounded` radius 0.20 → 0.28, `extra-rounded` 0.35 → 0.50, and `squircle` now uses a steeper
 superellipse (n = 5). `npm run verify` still measures every shape safe.
 
-## Crisp PNG output
+## Crisp output (SVG and PNG)
 
 PNGs are rasterised at the smallest size that is a whole number of modules (requested
 1024 px on a 57-module grid renders 1026 px — 18 px per module). Fractional module widths
@@ -352,6 +430,7 @@ server.js           Express API (endpoints above) + mounts the card router
 lib/store.js        storage driver: local JSON file, or Vercel KV when env vars exist
 lib/auth.js         scrypt passwords, signed-cookie sessions, CSRF + login throttling
 lib/cards.js        card router: /api/cards, /c/:handle, .vcf, per-card QR routes
+lib/social.js       12 social services: handle -> canonical profile URL, scheme allowlist
 lib/views.js        server-rendered layout for card / dashboard / auth pages
 public/app.css      styling for those server-rendered pages
 api/index.js        Vercel entry point (re-exports server.js)
@@ -373,6 +452,15 @@ samples/            committed example outputs
 Adding a shape: drop a `(cx, cy, r) => pathData` entry in `SHAPES` (lib/qr.js), add its
 name to `DOT_STYLES` / `EYE_STYLES`, and (for eyes) one line in `EYE_SPEC` describing the
 outer / gap / centre layers. Then `npm run samples && npm run verify`.
+
+A QR only scans reliably when one module is a whole number of pixels. The PNG path snapped
+its raster size for this reason from the start (`crispSize`); the SVG path now does the same,
+so a delivered file declares a size its modules divide evenly into (e.g. `?size=900` over a
+29-module code comes back as `width="928"` = 32 px per module) and reports it in
+`X-QR-Rendered-Size`. This matters: at 900 px the module width would be 31.03, and whether a
+strict scanner survives that depends on which data bits happen to be set — a payload-length
+bug that looks like "some cards just don't scan". `npm run e2e` asserts the divisibility
+invariant instead of trusting it.
 
 PNG export needs the optional `@resvg/resvg-js` package
 (`npm install @resvg/resvg-js`); SVG export works without it.

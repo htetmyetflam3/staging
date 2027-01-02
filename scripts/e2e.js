@@ -38,12 +38,28 @@ const json = (method, body) => ({ method, headers: { 'Content-Type': 'applicatio
 const abs = (u) => (u.startsWith('http') ? u : B + u);
 const pngFromSvg = (svg, w) => Buffer.from(new resvg(svg, { fitTo: { mode: 'width', value: w } }).render().asPng());
 
-async function decode(u, w = 900) {
+/**
+ * Render an SVG the way its own header says to (width/height attrs) and read it
+ * back. Deliberately NOT an arbitrary fitTo size: a QR is only guaranteed crisp
+ * when one module is a whole number of pixels, and the app now declares such a
+ * size — see crispSvg(). Passing a random width here would test resvg's
+ * resampling, not the file a user actually prints.
+ */
+async function decode(u) {
   if (!resvg) return 'SKIP';
   const svg = await (await fetch(abs(u))).text();
-  const img = PNG.sync.read(pngFromSvg(svg, w));
+  const px = Number((svg.match(/\bwidth="(\d+(?:\.\d+)?)"/) || [])[1] || 900);
+  const img = PNG.sync.read(pngFromSvg(svg, px));
   const d = jsQR(new Uint8ClampedArray(img.data), img.width, img.height);
   return d ? d.data : null;
+}
+
+/** The crispness invariant: declared pixel size / module count is a whole number. */
+async function crispness(u) {
+  const svg = await (await fetch(abs(u))).text();
+  const px = Number((svg.match(/\bwidth="(\d+(?:\.\d+)?)"/) || [])[1] || 0);
+  const units = Number((svg.match(/viewBox="0 0 (\d+(?:\.\d+)?) /) || [])[1] || 0);
+  return { px, units, ratio: units ? px / units : 0 };
 }
 
 let pass = 0, fail = 0;
@@ -101,13 +117,13 @@ async function run() {
 
   /* ------------------------------------------------------------------ qr */
   if (resvg) {
-    check('primary qr = card url', (await decode(card.qrUrl + '?size=900')) === card.url, await decode(card.qrUrl + '?size=900'));
+    check('primary qr = card url', (await decode(card.qrUrl)) === card.url, await decode(card.qrUrl));
     check('offline qr = vcard', String(await decode(card.offlineQrUrl + '&size=900')).startsWith('BEGIN:VCARD'));
     const logoCard = (await (await req('/api/cards', json('POST', {
       vcard: { fn: 'Logo Person', tel: '+95-9-4123456' },
       style: { dotStyle: 'dots', eyeStyle: 'circle', logo: LOGO, logoSize: 0.26, logoBg: true },
     }))).json()).card;
-    check('logo card url qr', (await decode(logoCard.qrUrl + '?size=900')) === logoCard.url);
+    check('logo card url qr', (await decode(logoCard.qrUrl)) === logoCard.url);
     check('logo card inline qr', String(await decode(logoCard.offlineQrUrl + '&size=900')).startsWith('BEGIN:VCARD'));
     const pngRes = await fetch(B + logoCard.qrUrl.slice(B.length).replace('/qr.svg', '/qr.png') + '?size=640');
     const buf = Buffer.from(await pngRes.arrayBuffer());
@@ -126,7 +142,7 @@ async function run() {
   r = await req('/api/cards/' + stored.id, json('PATCH', { vcard: { fn: 'Renamed', note: 'Now available for consulting' } }));
   const edited = (await r.json()).card;
   check('owner edit', r.status === 200 && edited.vcard.fn === 'Renamed' && edited.id === stored.id && edited.slug === before, edited.vcard.fn);
-  const stillLive = await decode(card.qrUrl + '?size=900');
+  const stillLive = await decode(card.qrUrl);
   check('printed qr unchanged', resvg ? stillLive === card.url : true, stillLive);
   const editedVcf = await (await req('/c/' + before + '.vcf')).text();
   check('edit reaches phones', /FN:Renamed/.test(editedVcf) && /Now available/.test(editedVcf));
@@ -168,6 +184,79 @@ async function run() {
   const back = await req('/login', form({ email: 'other@example.com', password: 'another-secret-99' }), 'b');
   check('other user can sign in', back.status === 302, back.status);
   cookieB = savedCookie;
+
+  /* -------------------------------------------------------------- social */
+  const socCard = (await (await req('/api/cards', json('POST', {
+    vcard: { fn: 'Social Person', tel: '+95-9-4123-456', email: 's@x.com',
+      social: { linkedin: 'ei-myat-phyo', x: '@eimyat', github: 'https://github.com/inflam3', whatsapp: '+95 9-4123 456', youtube: 'inflam3', medium: '' } },
+    style: { dotStyle: 'dots', eyeStyle: 'circle' },
+  }))).json()).card;
+  check('social normalised', socCard.vcard.social.linkedin === 'https://www.linkedin.com/in/ei-myat-phyo' &&
+    socCard.vcard.social.x === 'https://x.com/eimyat' && socCard.vcard.social.whatsapp === 'https://wa.me/9594123456',
+    JSON.stringify(socCard.vcard.social));
+  check('empty service dropped', !('medium' in socCard.vcard.social));
+  const socVcf = await (await req('/c/' + socCard.slug + '.vcf')).text();
+  check('vcf social lines', (socVcf.match(/X-SOCIALPROFILE/g) || []).length === 5,
+    (socVcf.match(/X-SOCIALPROFILE/g) || []).length + ' lines');
+  check('vcf canonical url', socVcf.includes('X-SOCIALPROFILE;TYPE=linkedin:https://www.linkedin.com/in/ei-myat-phyo'.replace(/\r/g, '')));
+  const socPage = await (await req('/c/' + socCard.slug)).text();
+  check('card page links', socPage.includes('href="https://www.linkedin.com/in/ei-myat-phyo"') && socPage.includes('LinkedIn'));
+
+  for (const [label, value] of [['quote in handle', '"><img src=x onerror=alert(1)>'],
+                                ['javascript url', 'javascript:alert(1)'],
+                                ['data url', 'data:text/html,<script>alert(1)</script>'],
+                                ['creds in url', 'https://user:pass@evil.example/'],
+                                ['whatsapp junk', 'not-a-number']]) {
+    const key = label === 'whatsapp junk' ? 'whatsapp' : 'linkedin';
+    const r = await req('/api/cards', json('POST', { vcard: { fn: 'X', social: { [key]: value } }, style: {} }));
+    check('reject ' + label, r.status === 400, r.status + ' ' + ((await r.json()).error || '').slice(0, 44));
+  }
+  const unknown = await req('/api/cards', json('POST', { vcard: { fn: 'X', social: { myspace: 'a' } }, style: {} }));
+  check('unknown service', unknown.status === 400, (await unknown.json()).error);
+
+  const clearRes = await req('/api/cards/' + socCard.id, json('PATCH', { vcard: { social: {} } }));
+  const clearedDoc = await clearRes.json();
+  const cleared = clearedDoc.card;
+  check('clear all socials', clearRes.status === 200 && (!cleared.vcard.social || Object.keys(cleared.vcard.social).length === 0),
+    clearRes.status + ' ' + JSON.stringify((cleared || {}).vcard ? (cleared.vcard.social || {}) : clearedDoc.error));
+  check('clear keeps the name', cleared && cleared.vcard.fn === 'Social Person', cleared && cleared.vcard.fn);
+  check('cleared in vcf', !(await (await req('/c/' + socCard.slug + '.vcf')).text()).includes('X-SOCIALPROFILE'));
+
+  const apiSoc = await (await fetch(B + '/api/vcard?fn=Jane&linkedin=jane-doe&github=https://github.com/jane')).text();
+  check('api social params', apiSoc.includes('TYPE=linkedin:https://www.linkedin.com/in/jane-doe') &&
+    apiSoc.includes('TYPE=github:https://github.com/jane'), apiSoc.split('\r\n').filter((l) => l.startsWith('X-SOCIAL')).length + ' lines');
+  const apiBad = await fetch(B + '/api/qr?fn=Jane&linkedin=' + encodeURIComponent('javascript:alert(1)'));
+  check('api rejects bad scheme', apiBad.status === 400, apiBad.status + ' ' + ((await apiBad.json().catch(() => ({}))).error || '').slice(0, 40));
+
+  if (resvg) {
+    // densest realistic card: every field filled, 11 profiles, a long note
+    const dense = (await (await req('/api/cards', json('POST', {
+      vcard: { fn: 'Dense Contact Person', org: 'A Company With A Fairly Long Name', title: 'Senior Vice President',
+        tel: '+95-9-4123-4567', email: 'dense.person@example.com', url: 'https://example.com/dense-person',
+        note: 'Available for consulting across the region. ' + 'Lorem ipsum dolor sit amet consectetur adipiscing elit. '.repeat(3),
+        social: { linkedin: 'dense', x: 'dense', instagram: 'dense', facebook: 'dense', github: 'dense',
+          youtube: 'dense', tiktok: 'dense', telegram: 'dense', whatsapp: '95941234567', dribbble: 'dense', behance: 'dense' } },
+      style: { dotStyle: 'dots', eyeStyle: 'circle', ecLevel: 'M' },
+    }))).json()).card;
+    const densePayload = (await (await req('/api/vcard?fn=Dense&linkedin=dense&github=dense&x=dense&instagram=dense')).text()).replace(/\r/g, '');
+    const inline = await decode(dense.offlineQrUrl);
+    check('dense inline qr decodes', String(inline).startsWith('BEGIN:VCARD') && String(inline).includes('X-SOCIALPROFILE'),
+      String(inline || 'FAILED').length + ' chars decoded');
+    const denseDecoded = await decode(dense.qrUrl);
+    const denseProbe = await fetch(abs(dense.qrUrl) + '?size=900');
+    const denseBody = (await denseProbe.text()).slice(0, 90).replace(/\s+/g, ' ');
+    check('dense url qr decodes', denseDecoded === dense.url,
+      denseDecoded === dense.url ? dense.url : 'got ' + String(denseDecoded).slice(0, 40) +
+      ' | ' + denseProbe.status + ' ' + denseProbe.headers.get('content-type') + ' | ' + denseBody);
+    const vb = (await crispness(dense.qrUrl)).units;
+    check('url code stays tiny', vb > 0 && vb <= 41, 'viewBox ' + vb + ' units for the URL code');
+    for (const [label, u] of [['url qr', dense.qrUrl], ['inline qr', dense.offlineQrUrl + '&size=900']]) {
+      const c = await crispness(u);
+      check('crisp ' + label, c.px > 0 && Number.isInteger(c.ratio), c.px + 'px / ' + c.units + ' modules = ' + c.ratio + ' px each');
+    }
+    console.log('  info   dense inline payload', densePayload.length + ' chars (that is what grows, not the URL code)');
+  }
+
 
   /* ------------------------------------------------------------ validation */
   r = await req('/api/cards', json('POST', { vcard: { fn: 'Bad', tel: 'not-a-phone' }, style: {} }));
