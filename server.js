@@ -18,7 +18,8 @@ const express = require('express');
 const path = require('path');
 const { renderQR, DOT_STYLES, EYE_STYLES, EC_LEVELS, DEFAULTS, DOT_AUTO_SCALE, BRIDGE_AUTO } = require('./lib/qr');
 const { buildVCard } = require('./lib/vcard');
-const { svgToPng, crispSize, hasPngSupport } = require('./lib/png');
+const { BY_KEY: SOCIAL_KEYS, SERVICES: SOCIAL_SERVICES } = require('./lib/social');
+const { svgToPng, crispSize, crispSvg, hasPngSupport } = require('./lib/png');
 const { galleryHTML } = require('./lib/gallery');
 const { router: cardsRouter } = require('./lib/cards');
 const store = require('./lib/store');
@@ -72,7 +73,18 @@ function resolvePayload(src) {
   const vcardKeys = ['fn', 'n', 'nickname', 'bday', 'org', 'title', 'role', 'tel', 'email', 'url', 'adr', 'note', 'uid'];
   const vcard = {};
   for (const k of vcardKeys) if (src[k] !== undefined) vcard[k] = src[k];
-  if (vcard.fn || vcard.tel || vcard.email) return buildVCard(vcard);
+
+  // Social profiles: either `social` as an object, or one flat param per
+  // service (?linkedin=handle&github=handle), which is what the builder sends.
+  const social = {};
+  let hasSocial = false;
+  if (src.social && typeof src.social === 'object') { Object.assign(social, src.social); hasSocial = true; }
+  for (const key of SOCIAL_KEYS.keys()) {
+    if (typeof src[key] === 'string' && src[key] !== '') { social[key] = src[key]; hasSocial = true; }
+  }
+  if (hasSocial) vcard.social = social;
+
+  if (vcard.fn || vcard.tel || vcard.email || hasSocial) return buildVCard(vcard);
   return null;
 }
 
@@ -96,7 +108,10 @@ function sendQR(res, src) {
       res.set('X-QR-Rendered-Size', String(crispSize(svg, options.size)));
       res.type('image/png').send(png);
     } else {
-      res.type('image/svg+xml').send(svg);
+      // declare a size whose module width is a whole number of pixels
+      const out = crispSvg(svg, options.size);
+      res.set('X-QR-Rendered-Size', String(crispSize(svg, options.size)));
+      res.type('image/svg+xml').send(out);
     }
   } catch (err) {
     // qrcode-generator throws plain strings (e.g. "code length overflow")
@@ -117,6 +132,8 @@ app.get('/api/styles', (_req, res) =>
     dotAutoScale: DOT_AUTO_SCALE,
     dotScaleWindows: SCAN_PROFILES ? SCAN_PROFILES.dotWindow || null : null,
     bridgeAuto: BRIDGE_AUTO,
+    social: SOCIAL_SERVICES.map(({ key, label, hint, example, hosts }) =>
+      ({ key, label, prefix: hint, example, hosts })),
     tiers: SCAN_PROFILES ? { dot: SCAN_PROFILES.dot, eye: SCAN_PROFILES.eye, decoder: SCAN_PROFILES.decoder } : null,
     safe: { dot: ['square', 'rounded', 'dots', 'extra-rounded', 'squircle'], eye: ['square', 'rounded', 'circle', 'extra-rounded'] },
     notes: [
@@ -125,6 +142,7 @@ app.get('/api/styles', (_req, res) =>
       'logo: data URI image, centered. When a logo is set and ecLevel is omitted, ecLevel defaults to H.',
       'logoSize is a fraction of the QR body (0.22 = 22%). Keep it <= 0.3 for reliable scanning.',
       'dotScale: null = auto. Sparse shapes (star, heart, clover, cross, triangle) are enlarged by the factor in dotAutoScale so they still scan; set 1 to disable, up to 1.5 for heavier ink.',
+      'Social profiles: send ?linkedin=handle&github=handle (or vcard.social) — stored as X-SOCIALPROFILE in the vCard.',
       'Browsable preview of every style: GET /gallery',
     ],
   })

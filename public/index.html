@@ -65,6 +65,12 @@
   textarea { min-height:130px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12.5px; }
   textarea.note { min-height:62px; font-family:inherit; font-size:13.5px; }
   .f2 { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .socs .soc { margin-bottom:2px; }
+  .socs .field { position:relative; }
+  .socs .pre { position:absolute; left:11px; top:50%; transform:translateY(-50%); pointer-events:none;
+               font:500 11.5px ui-monospace,SFMono-Regular,Menlo,monospace; color:#9aa7ba; white-space:nowrap; }
+  .socs input { padding-left:calc(var(--pre, 0ch) + 20px); font-size:13.5px; }
+  .socs input::placeholder { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
   .f3 { display:grid; grid-template-columns:repeat(3,1fr); gap:0 14px; }
   @media (max-width:560px){ .f2,.f3 { grid-template-columns:1fr; } }
   details { margin-top:10px; }
@@ -239,6 +245,41 @@
 
       <!-- 2 ────────────────────────────────────────────────── -->
       <section class="panel">
+        <div class="phead"><span class="step">2</span><h2>Social profiles</h2>
+          <span class="chip" id="socCount">0 linked</span></div>
+        <p class="hint">Username is enough — it becomes a real profile URL in the vCard
+          (<code>X-SOCIALPROFILE</code>, the field phones read). Paste a full link if your profile
+          lives somewhere unexpected. Blank fields are left out of the code entirely.</p>
+        <div class="f2 socs">
+          <div class="soc"><label for="soc_linkedin">LinkedIn</label>
+            <div class="field" style="--pre:16ch"><span class="pre">linkedin.com/in/</span><input type="text" id="soc_linkedin" data-soc="linkedin" placeholder="ei-myat-phyo" value="ei-myat-phyo" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_x">X / Twitter</label>
+            <div class="field" style="--pre:6ch"><span class="pre">x.com/</span><input type="text" id="soc_x" data-soc="x" placeholder="eimyatphyo" value="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_instagram">Instagram</label>
+            <div class="field" style="--pre:14ch"><span class="pre">instagram.com/</span><input type="text" id="soc_instagram" data-soc="instagram" placeholder="eimyatphyo" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_facebook">Facebook</label>
+            <div class="field" style="--pre:13ch"><span class="pre">facebook.com/</span><input type="text" id="soc_facebook" data-soc="facebook" placeholder="eimyatphyo" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_github">GitHub</label>
+            <div class="field" style="--pre:11ch"><span class="pre">github.com/</span><input type="text" id="soc_github" data-soc="github" placeholder="inflam3" value="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_youtube">YouTube</label>
+            <div class="field" style="--pre:13ch"><span class="pre">youtube.com/@</span><input type="text" id="soc_youtube" data-soc="youtube" placeholder="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_tiktok">TikTok</label>
+            <div class="field" style="--pre:12ch"><span class="pre">tiktok.com/@</span><input type="text" id="soc_tiktok" data-soc="tiktok" placeholder="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_telegram">Telegram</label>
+            <div class="field" style="--pre:5ch"><span class="pre">t.me/</span><input type="text" id="soc_telegram" data-soc="telegram" placeholder="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_whatsapp">WhatsApp</label>
+            <div class="field" style="--pre:25ch"><span class="pre">wa.me/ · country + number</span><input type="text" id="soc_whatsapp" data-soc="whatsapp" placeholder="9594123456" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_dribbble">Dribbble</label>
+            <div class="field" style="--pre:13ch"><span class="pre">dribbble.com/</span><input type="text" id="soc_dribbble" data-soc="dribbble" placeholder="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_behance">Behance</label>
+            <div class="field" style="--pre:12ch"><span class="pre">behance.net/</span><input type="text" id="soc_behance" data-soc="behance" placeholder="inflam3" autocomplete="off"></div></div>
+          <div class="soc"><label for="soc_medium">Medium</label>
+            <div class="field" style="--pre:12ch"><span class="pre">medium.com/@</span><input type="text" id="soc_medium" data-soc="medium" placeholder="inflam3" autocomplete="off"></div></div>
+        </div>
+      </section>
+
+      <!-- 3 ────────────────────────────────────────────────── -->
+      <section class="panel">
         <div class="pickhdr"><b>Dot style</b><span class="now" id="dotNow"></span><span class="count" id="dotCount"></span></div>
         <p class="hint">Magnified patch of a real QR (8 modules across) so the shape is obvious — tap to use it.</p>
         <div class="shapes" id="dotGrid"><div class="loading">loading dot previews…</div></div>
@@ -252,16 +293,16 @@
           Shapes that cut away ink (star, heart, triangle, cross) are enlarged automatically so they still scan.</p>
       </section>
 
-      <!-- 3 ────────────────────────────────────────────────── -->
+      <!-- 4 ────────────────────────────────────────────────── -->
       <section class="panel">
         <div class="pickhdr"><b>Eye style</b><span class="now" id="eyeNow"></span><span class="count" id="eyeCount"></span></div>
         <p class="hint">Zoomed onto one finder pattern — that is all these change. Tap what you like.</p>
         <div class="shapes eyes" id="eyeGrid"><div class="loading">loading eye previews…</div></div>
       </section>
 
-      <!-- 4 ────────────────────────────────────────────────── -->
+      <!-- 5 ────────────────────────────────────────────────── -->
       <section class="panel">
-        <div class="phead"><span class="step">4</span><h2>Colours</h2>
+        <div class="phead"><span class="step">5</span><h2>Colours</h2>
           <span class="chip">applied to your code</span></div>
         <p class="hint">Keep strong contrast against the background — thin ink on a pale tint is what fails to scan.</p>
         <div class="f2">
@@ -287,9 +328,9 @@
         </div>
       </section>
 
-      <!-- 5 ────────────────────────────────────────────────── -->
+      <!-- 6 ────────────────────────────────────────────────── -->
       <section class="panel">
-        <div class="phead"><span class="step">5</span><h2>Output &amp; logo</h2>
+        <div class="phead"><span class="step">6</span><h2>Output &amp; logo</h2>
           <span class="chip">optional</span></div>
         <div class="f3">
           <div><label for="ecLevel">Error correction</label><select id="ecLevel"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
@@ -356,6 +397,16 @@ const SAMPLE = 'HELLO CARD 0123';
 /* Tile previews use a fixed neutral ink so you compare SHAPES, not colours. */
 const TILE_INK = '#16213e';
 
+/* social services — ids are soc_<key>, mirrors lib/social.js */
+const SOCIAL = ['linkedin', 'x', 'instagram', 'facebook', 'github', 'youtube',
+                'tiktok', 'telegram', 'whatsapp', 'dribbble', 'behance', 'medium'];
+const SOC_BASE = {
+  linkedin: 'https://www.linkedin.com/in/', x: 'https://x.com/', instagram: 'https://www.instagram.com/',
+  facebook: 'https://www.facebook.com/', github: 'https://github.com/', youtube: 'https://youtube.com/@',
+  tiktok: 'https://www.tiktok.com/@', telegram: 'https://t.me/', whatsapp: 'https://wa.me/',
+  dribbble: 'https://dribbble.com/', behance: 'https://www.behance.net/', medium: 'https://medium.com/@',
+};
+
 /* current picks (no presets — everything is chosen explicitly) */
 const sel = { dot: 'rounded', eye: 'classy-rounded' };
 let dotScaleAuto = true; // sparse shapes get a measured auto boost; the slider overrides it
@@ -371,7 +422,35 @@ function payloadParams() {
     const val = $(k).value.trim();
     if (val) v[k] = val;
   }
+  const social = socialValues();
+  // when editing, send the map even if empty — otherwise "removed all my profiles"
+  // arrives as "no change" and the old links come back on reload
+  if (Object.keys(social).length || editing.id) v.social = social;
   return { vcard: v };
+}
+
+/** Raw form text per service; the server turns handles into canonical profile URLs. */
+function socialValues() {
+  const out = {};
+  for (const k of SOCIAL) {
+    const el = $('soc_' + k);
+    if (el && el.value.trim()) out[k] = el.value.trim();
+  }
+  return out;
+}
+
+/** Show a stored URL as the bare handle again, when it is the canonical form. */
+function socShort(k, url) {
+  const base = SOC_BASE[k];
+  const u = String(url || '');
+  return base && u.startsWith(base) ? u.slice(base.length) : u;
+}
+
+/** Small honesty check: the chip says what will actually be in the code. */
+function syncSocialCount() {
+  const n = Object.keys(socialValues()).length;
+  const chip = $('socCount');
+  if (chip) chip.textContent = n ? n + ' linked' : 'none yet';
 }
 
 function styleParams() {
@@ -531,7 +610,10 @@ function copyUrl() {
   const q = new URLSearchParams();
   const req = fullRequest({ size: 1024, format: 'png' });
   if (req.payload) q.set('payload', req.payload);
-  else for (const [k, v] of Object.entries(req.vcard || {})) q.set(k, v);
+  else for (const [k, v] of Object.entries(req.vcard || {})) {
+    if (k === 'social') for (const [sk, sv] of Object.entries(v)) q.set(sk, sv);
+    else q.set(k, v);
+  }
   for (const [k, v] of Object.entries(req)) {
     if (['payload', 'vcard', 'logo'].includes(k) || v == null) continue;
     q.set(k, String(v));
@@ -684,6 +766,11 @@ function fillCard(card) {
   setText('raw', '');                       // structured fields only; raw text has no card behind it
   ['fn', 'org', 'title', 'tel', 'email', 'url', 'note'].forEach((k) => setText(k, v[k]));
 
+  for (const k of SOCIAL) {
+    const el = $('soc_' + k);
+    if (el) el.value = v.social ? socShort(k, v.social[k]) : '';
+  }
+
   const st = card.style || {};
   if (st.dotStyle) markTile('dotGrid', 'dot', st.dotStyle);
   if (st.eyeStyle) markTile('eyeGrid', 'eye', st.eyeStyle);
@@ -730,6 +817,7 @@ async function loadForEdit(id) {
   $('cardopen').href = url;
   $('editingSlug').textContent = '/c/' + card.slug;
   $('editing').hidden = false;
+  syncSocialCount();
   syncNow();
   preview();
 }
@@ -760,6 +848,8 @@ async function boot() {
 
   ['fn', 'org', 'tel', 'email', 'title', 'url', 'note', 'raw', 'size', 'quietZone',
    'gradientAngle', 'bridge', 'logoSize'].forEach((id) => $(id).addEventListener('input', queuePreview));
+  SOCIAL.forEach((k) => $('soc_' + k).addEventListener('input', () => { syncSocialCount(); queuePreview(); }));
+  syncSocialCount();
   $('dotScale').addEventListener('input', () => {
     dotScaleAuto = false;
     syncNow();
